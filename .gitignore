@@ -1,0 +1,13 @@
+*.log
+*.swp
+*.swo
+.DS_Store
+**/.DS_Store
+**/node_modules/*
+**/dist
+**/build
+*.class
+*.exe
+tags
+**/.vscode/*
+**/__pycache__/*
