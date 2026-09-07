@@ -1,7 +1,9 @@
 """Minimal LangGraph demo using DeepSeek's OpenAI-compatible API."""
 
 import argparse
+import html
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
+from playwright.sync_api import sync_playwright
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = Path(__file__).with_name("skills")
@@ -38,6 +41,47 @@ def search_factorio_files(query: str) -> str:
     return "\n".join(matches) if matches else "No matching files found."
 
 
+def _extract_readable_web_text(html_text: str) -> str:
+    """Strip HTML boilerplate and return plain text."""
+    cleaned = re.sub(
+        r"<script.*?</script>", " ", html_text, flags=re.DOTALL | re.IGNORECASE
+    )
+    cleaned = re.sub(
+        r"<style.*?</style>", " ", cleaned, flags=re.DOTALL | re.IGNORECASE
+    )
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html.unescape(cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+@tool
+def fetch_webpage(url: str) -> str:
+    """Open a page in a headless browser and return the rendered text."""
+    if not url or not url.startswith(("http://", "https://")):
+        return "Please provide an http:// or https:// URL."
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page(viewport={"width": 1440, "height": 2200})
+            page.goto(url, wait_until="networkidle", timeout=30000)
+            text = page.locator("body").inner_text()
+            browser.close()
+    except Exception as exc:  # pragma: no cover - browser-dependent path
+        return f"Failed to open URL in browser: {exc}"
+
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    if not cleaned:
+        return "No readable text was found on this page."
+    return cleaned[:20000]
+
+
+@tool
+def read_webpage(url: str) -> str:
+    """Fetch a page and summarize the most relevant readable text."""
+    return fetch_webpage(url)
+
+
 def build_graph(model_name: str, checkpointer: SqliteSaver):
     model = ChatOpenAI(
         api_key=os.environ["DEEPSEEK_API_KEY"],
@@ -46,7 +90,7 @@ def build_graph(model_name: str, checkpointer: SqliteSaver):
         temperature=0,
     )
 
-    tools = [search_factorio_files]
+    tools = [search_factorio_files, fetch_webpage, read_webpage]
     model_with_tools = model.bind_tools(tools)
 
     def call_model_with_tools(state: MessagesState) -> MessagesState:
