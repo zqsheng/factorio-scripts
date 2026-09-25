@@ -1,7 +1,21 @@
 # LangGraph Demo
 
-This directory contains a LangGraph workflow that calls DeepSeek through its
-OpenAI-compatible API and can use a repository skill plus local tools.
+This directory contains a graph-based knowledge-collection workflow that calls
+DeepSeek through its OpenAI-compatible API and can use repository skills plus
+local tools.
+
+## Project structure
+
+```text
+langgraph-demo.py          CLI entry point
+factorio_agent/
+  graph.py                 graph assembly and model configuration
+  nodes.py                 supervisor, collector, answer, and curator nodes
+  tools.py                 repository and web research tools
+  state.py                 shared LangGraph state
+  runtime.py               skill loading and checkpointed conversations
+skills/                    Factorio domain instructions
+```
 
 ## How the framework works
 
@@ -9,20 +23,22 @@ LangGraph models an application as a graph of stateful nodes. Nodes perform work
 while edges define the execution order:
 
 ```text
-START -> chat node -> (tools node -> chat node)* -> END
+START -> supervisor -> answer -> END
+                    -> collector -> (tools -> collector)* -> curator -> END
 ```
 
 This demo follows that flow:
 
-1. `MessagesState` defines the graph state as a list of chat messages.
+1. `AgentState` carries chat messages plus the supervisor's route decision.
 2. `build_graph` creates a `ChatOpenAI` client configured for DeepSeek.
-3. All Markdown files under `skills/` are loaded as a system message on the first
+3. The `supervisor` routes knowledge questions to the collection workflow and
+   keeps simple conversational requests on the direct answer path.
+4. The `collector` uses local tools and loops until it has enough evidence.
+5. The `curator` turns the evidence into a brief with key facts and sources.
+6. All Markdown files under `skills/` are loaded as a system message on the first
    turn of a conversation.
-4. `SqliteSaver` stores graph checkpoints in a local SQLite database.
-5. The `chat` node sends the current messages to the model.
-6. If the model requests a tool, `ToolNode` executes it and routes the result back
-   to `chat`; otherwise the graph ends.
-7. `graph.invoke` uses `thread_id` to resume the selected conversation.
+7. `SqliteSaver` stores graph checkpoints in a local SQLite database.
+8. `graph.invoke` uses `thread_id` to resume the selected conversation.
 
 The graph structure is explicit, so additional nodes and branches can be added
 without changing the model-call interface.
@@ -32,8 +48,8 @@ without changing the model-call interface.
 LangGraph is used to build stateful, looping, tool-using AI workflows.
 
 - **State** is the shared data carried through the workflow. This demo uses
-  `MessagesState`, which stores the conversation messages.
-- **Node** is a function that performs work. The `chat` node calls the model and
+  `AgentState`, which stores conversation messages and the selected route.
+- **Node** is a function that performs work. The `collector` node calls the model and
   the `tools` node executes requested local tools.
 - **Edge** connects nodes and defines the normal execution order.
 - **Conditional edge** chooses the next node from the current state. Here,
@@ -53,16 +69,16 @@ The central loop in this demo is:
 
 ```mermaid
 flowchart TD
-    Start([START]) --> State[MessagesState]
-    State --> Chat[chat node\nCall DeepSeek model]
-    Chat --> Decision{Tool call requested?}
+    Start([START]) --> Supervisor[supervisor]
+    Supervisor --> Collector[collector\nCall DeepSeek model]
+    Collector --> Decision{Tool call requested?}
     Decision -->|No| End([END])
     Decision -->|Yes| Tools[tools node\nRun local tool]
-    Tools --> State
+    Tools --> Collector
     State -. checkpoint by thread_id .-> Checkpoint[(SQLite checkpoint)]
 ```
 
-The model can answer directly and finish, or request `search_factorio_files`.
+The model can answer directly and finish, or request a repository/web tool.
 After the tool runs, its result is added to the message state and sent back to
 the model. The loop continues until the model returns a final answer without a
 tool call. The checkpoint lets a later invocation with the same `thread_id`
@@ -76,8 +92,10 @@ This example supports:
 - Conversation recovery through SQLite checkpoints and `--session-id`.
 - Repository skills loaded from `skills/*.md`, including `factorio.md`,
   `factorio-api.md`, and `google-or-tools.md`.
-- Tool calling with the `search_factorio_files` local tool.
-- One model node with explicit `START` and `END` edges.
+- Tool calling with `search_factorio_files` and `read_factorio_file` local tools.
+- A Factorio-focused collector for gameplay, blueprints, circuit networks, mods,
+  Lua scripting, and version-aware API questions.
+- Supervisor, collector, and curator agents with explicit routing.
 - DeepSeek's OpenAI-compatible API through `ChatOpenAI`.
 - Model selection with `--model` or `LANGGRAPH_MODEL`.
 - Deterministic generation with `temperature=0`.
@@ -109,10 +127,11 @@ under `skills/`; the demo loads all such files before the first user message in 
 conversation. Keep skills focused on domain rules, project conventions, and safety
 constraints.
 
-Local tools are Python functions decorated with `@tool`. Add them to the `tools`
-list, pass that list to `model.bind_tools(tools)`, and register it with
-`ToolNode(tools)`. The conditional edge sends tool calls through the tool node and
-loops the result back to the model.
+Local tools are Python functions decorated with `@tool` in
+`factorio_agent/tools.py`. Add them to `FACTORIO_TOOLS`, pass that list to
+`model.bind_tools(tools)`, and register it with `ToolNode(tools)`. The conditional
+edge sends tool calls through the tool node and loops the result back to the
+collector.
 
 For MCP, create an MCP client session during graph setup, call `list_tools()`, and
 adapt each MCP tool to the LangChain tool interface. Register those adapters in the

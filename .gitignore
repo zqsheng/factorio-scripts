@@ -13,3 +13,9 @@ tags
 **/.github
 **/target
 **/
+**/checkpoints.db*
+!demo-langgraph/
+!demo-langgraph/factorio_agent/
+!demo-langgraph/factorio_agent/*.py
+!antlr-calculator/
+!antlr-calculator/**
