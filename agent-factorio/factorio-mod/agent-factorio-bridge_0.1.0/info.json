@@ -1,0 +1,11 @@
+{
+  "name": "agent-factorio-bridge",
+  "version": "0.1.0",
+  "title": "Agent Factorio Bridge",
+  "author": "Agent Factorio",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1.0"
+  ],
+  "description": "Read-only context bridge for the Agent Factorio design assistant."
+}
