@@ -27,8 +27,9 @@ JSON 状态；Runtime 通过原生文件系统事件实时接收变化，并形�
 Runtime 执行范围裁剪、边界标记、截断传播和确定性结构分析，并通过 Factorio 2.1 headless
 场景验证真实红线连接。
 
-已经实现 Circuit Subagent 的首个离线切片：SR flip-flop、counter 和 timer 的标准单元合成、
-组合器 IR、逐 tick 仿真、signed 32-bit 信号语义、行为不变量验证和 CLI。
+已经实现 Circuit Subagent 的 compound MVP：versioned unit catalog、SR flip-flop、counter、
+repeating/one-shot timer、delayed latch、层级 logical net、deterministic flattening、resolution lock、
+逐 tick 仿真、signed 32-bit 信号语义、行为不变量验证和 CLI。
 
 已经实现 Circuit Blueprint Compiler：逻辑网络红/绿二着色、端口 anchor、组合器实体布局、
 wire connector、blueprint JSON、压缩字符串、解码回读和 Factorio 2.1 隔离进程导入验证。
@@ -134,9 +135,12 @@ wire connector、blueprint JSON、压缩字符串、解码回读和 Factorio 2.1
 - 发现常见配置错误。
 - [x] 根据玩家目标合成首批结构化标准电路单元。
 - [x] 用离线 tick 仿真验证 SR flip-flop、counter 和 timer 行为。
+- [x] 支持 versioned behavior variant 与 implementation catalog。
+- [x] 支持 typed compound unit、嵌套展开、driver/signal 检查和 resolution lock。
+- [x] 生成并验证 one-shot timer 与 delayed latch compound。
 - 验证蓝图中的信号名称、连接方向和条件一致性。
 - [x] 将已验证逻辑网络编译为物理组合器布局和 blueprint string。
-- 优化多单元组合、长距离 relay 和更紧凑布局。
+- 保留 child bounding box，优化长距离 relay 和更紧凑的层级布局。
 
 ### 5.2 Factory Layout
 

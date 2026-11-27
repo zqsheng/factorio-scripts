@@ -11,8 +11,8 @@ from .bridge import FactorioBridgeError
 from .circuit import (
     CircuitNetworkAnalyzer,
     CircuitSubagent,
-    CircuitUnitKind,
     CircuitUnitRequest,
+    build_default_circuit_catalog,
 )
 from .single_player_bridge import SinglePlayerBridgeConfig, SinglePlayerEventBridge
 
@@ -49,12 +49,16 @@ def add_area_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def add_circuit_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("kind", choices=[kind.value for kind in CircuitUnitKind])
+    parser.add_argument("kind", choices=build_default_circuit_catalog().kinds())
+    parser.add_argument("--variant")
+    parser.add_argument("--version", type=int)
+    parser.add_argument("--implementation-id")
     parser.add_argument("--name", default="circuit-unit")
     parser.add_argument("--state-signal")
     parser.add_argument("--set-signal", default="signal-S")
     parser.add_argument("--reset-signal", default="signal-R")
     parser.add_argument("--pulse-signal", default="signal-P")
+    parser.add_argument("--trigger-signal", default="signal-S")
     parser.add_argument("--enable-signal", default="signal-E")
     parser.add_argument("--done-signal", default="signal-D")
     parser.add_argument("--step", type=int, default=1)
@@ -63,12 +67,16 @@ def add_circuit_arguments(parser: argparse.ArgumentParser) -> None:
 
 def circuit_request(options: argparse.Namespace) -> CircuitUnitRequest:
     return CircuitUnitRequest(
-        unit_kind=CircuitUnitKind(options.kind),
+        unit_kind=options.kind,
+        variant=options.variant,
+        version=options.version,
+        implementation_id=options.implementation_id,
         name=options.name,
         state_signal=options.state_signal,
         set_signal=options.set_signal,
         reset_signal=options.reset_signal,
         pulse_signal=options.pulse_signal,
+        trigger_signal=options.trigger_signal,
         enable_signal=options.enable_signal,
         done_signal=options.done_signal,
         step=options.step,
@@ -162,6 +170,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="synthesize and validate a reusable combinator circuit unit",
     )
     add_circuit_arguments(circuit)
+    subcommands.add_parser(
+        "list-circuit-units",
+        help="list versioned circuit variants, ports, and parameters",
+    )
     blueprint = subcommands.add_parser(
         "generate-circuit-blueprint",
         help="generate an importable Factorio blueprint string for a circuit unit",
@@ -179,6 +191,17 @@ def build_parser() -> argparse.ArgumentParser:
 def main(arguments: list[str] | None = None) -> int:
     parser = build_parser()
     options = parser.parse_args(arguments)
+
+    if options.command == "list-circuit-units":
+        contracts = build_default_circuit_catalog().contracts()
+        print(
+            json.dumps(
+                [contract.model_dump(mode="json") for contract in contracts],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
 
     if options.command == "design-circuit-unit":
         try:

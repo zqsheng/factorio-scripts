@@ -232,10 +232,13 @@ CircuitUnitRequest
   → CircuitDesignResult
 ```
 
-当前已实现 SR flip-flop、counter 和 timer。它们通过逻辑网络和组合器 IR 表达，并在生成
-Proposal 前执行逐 tick 行为验证。验证通过后，Blueprint Compiler 会分配物理坐标和红/绿线，
+当前已实现 SR flip-flop、counter、repeating/one-shot timer 和 delayed latch compound。它们通过
+versioned catalog、层级 logical net 和组合器 IR 表达，并在生成 Proposal 前执行逐 tick 行为验证。
+Compound 会确定性展开并记录 resolution lock 与 source map。验证通过后，Blueprint Compiler 会
+分配物理坐标和红/绿线，
 生成经过解码回读及 Factorio 2.1 实机导入验证的 blueprint string。详细设计见
-[Circuit Subagent Design](circuit-subagent.md)。
+[Circuit Subagent Design](circuit-subagent.md)。多 variant、compound unit、层级展开和组合布局见
+[Compound Circuit Unit Design](circuit-composition.md)。
 
 ## 8. Game Context Model
 

@@ -53,19 +53,22 @@ def test_generated_circuit_blueprints_import_in_factorio(tmp_path: Path) -> None
         pytest.skip(f"Factorio executable not found: {factorio_binary}")
 
     specifications = (
-        (CircuitUnitKind.SR_FLIP_FLOP, 3, 3),
-        (CircuitUnitKind.COUNTER, 4, 5),
-        (CircuitUnitKind.TIMER, 6, 8),
+        (CircuitUnitKind.SR_FLIP_FLOP, None, 3, 3),
+        (CircuitUnitKind.COUNTER, None, 4, 5),
+        (CircuitUnitKind.TIMER, None, 6, 8),
+        (CircuitUnitKind.TIMER, "one-shot", 7, 12),
+        ("delayed-latch", None, 8, 15),
     )
     artifacts = [
         CircuitSubagent().design_blueprint(
             CircuitUnitRequest(
                 unit_kind=kind,
-                name=f"integration-{kind.value}",
+                variant=variant,
+                name=f"integration-{kind}-{variant or 'default'}",
                 duration_ticks=180,
             )
         )
-        for kind, _, _ in specifications
+        for kind, variant, _, _ in specifications
     ]
     contents_dir = factorio_binary.parents[1]
     read_data = contents_dir / "data"
@@ -155,7 +158,7 @@ def test_generated_circuit_blueprints_import_in_factorio(tmp_path: Path) -> None
     results = json.loads(result_path.read_text(encoding="utf-8"))
 
     assert len(results) == len(specifications)
-    for result, (_, entity_count, wire_count) in zip(results, specifications):
+    for result, (_, _, entity_count, wire_count) in zip(results, specifications):
         imported = decode_blueprint(result["exported"])
         assert result["import_result"] == 0
         assert result["entity_count"] == entity_count

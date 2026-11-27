@@ -20,10 +20,10 @@ from llm_config import create_llm
 from runtime import (
     CircuitNetworkAnalyzer,
     CircuitSubagent,
-    CircuitUnitKind,
     CircuitUnitRequest,
     FactorioBridgeError,
     SinglePlayerEventBridge,
+    build_default_circuit_catalog,
 )
 
 Domain = Literal["general", "layout", "blueprint", "circuit"]
@@ -42,9 +42,10 @@ GENERAL_INSTRUCTION = Path(__file__).with_name("instruction.md").read_text(
 CIRCUIT_SPECIALIST_INSTRUCTION = """
 You are the Factorio circuit specialist. Translate user intent into reusable
 combinator units and explain signal timing precisely. Prefer the deterministic
-generate_circuit_blueprint tool for SR flip-flops, counters, and timers. State
-signal names, reset priority, latency, tick behavior, and assumptions. Treat the
-tool's validated blueprint as evidence; do not invent an in-game validation.
+generate_circuit_blueprint tool for SR flip-flops, counters, timer variants, and
+compound units such as delayed latches. State the resolved variant, signal names,
+reset priority, latency, tick behavior, and assumptions. Treat the tool's validated
+blueprint as evidence; do not invent an in-game validation.
 """.strip()
 
 
@@ -76,14 +77,16 @@ def tavily_search(query: str) -> dict[str, Any]:
 
 @tool("generate_circuit_blueprint")
 def generate_circuit_blueprint(
-    unit: Literal["sr-flip-flop", "counter", "timer"],
+    unit: Literal["sr-flip-flop", "counter", "timer", "delayed-latch"],
+    variant: str | None = None,
     name: str = "circuit-unit",
     duration_ticks: int = 60,
     step: int = 1,
 ) -> dict[str, Any]:
     """Generate and validate a Factorio 2.1 circuit-unit blueprint string."""
     request = CircuitUnitRequest(
-        unit_kind=CircuitUnitKind(unit),
+        unit_kind=unit,
+        variant=variant,
         name=name,
         duration_ticks=duration_ticks,
         step=step,
@@ -92,8 +95,31 @@ def generate_circuit_blueprint(
     return {
         "design_id": artifact.design_id,
         "unit": unit,
+        "unit_ref": (
+            artifact.unit_ref.model_dump(mode="json")
+            if artifact.unit_ref is not None
+            else None
+        ),
+        "implementation_id": artifact.implementation_id,
+        "resolution_lock": (
+            artifact.resolution_lock.model_dump(mode="json")
+            if artifact.resolution_lock is not None
+            else None
+        ),
         "validation": artifact.validation.model_dump(mode="json"),
         "blueprint_string": artifact.blueprint_string,
+    }
+
+
+@tool("list_circuit_units")
+def list_circuit_units() -> dict[str, Any]:
+    """List versioned circuit variants, typed ports, and supported parameters."""
+    catalog = build_default_circuit_catalog()
+    return {
+        "catalog_revision": catalog.revision,
+        "units": [
+            contract.model_dump(mode="json") for contract in catalog.contracts()
+        ],
     }
 
 
@@ -241,11 +267,13 @@ def build_default_tools() -> dict[Domain, list[BaseTool]]:
         "general": [*perception_tools, *search_tools],
         "layout": [*perception_tools, *search_tools],
         "blueprint": [
+            list_circuit_units,
             generate_circuit_blueprint,
             *perception_tools,
             *search_tools,
         ],
         "circuit": [
+            list_circuit_units,
             generate_circuit_blueprint,
             *perception_tools,
             *search_tools,

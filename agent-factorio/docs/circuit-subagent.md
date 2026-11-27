@@ -5,11 +5,13 @@
 Circuit Subagent 是 Agent Factorio 中负责电路合成的确定性设计子系统。它把玩家对电路行为的
 描述编译为组合器级中间表示，离线执行逐 tick 仿真，并在输出设计方案前检查行为不变量。
 
-首批支持三个常用单元：
+当前支持以下可复用单元和行为变体：
 
 - reset-priority SR flip-flop；
-- pulse counter；
-- pausable repeating timer。
+- up-wrap pulse counter；
+- pausable repeating timer；
+- triggered one-shot timer；
+- 由 one-shot timer 与 SR flip-flop 组成的 delayed latch compound。
 
 它可以把验证通过的设计编译为 Factorio 2.1 可导入蓝图，但不直接修改存档或替玩家放置实体。
 
@@ -24,10 +26,13 @@ Player intent + perceived circuit context
           CircuitUnitRequest
                     │
                     ▼
-       Standard Unit Synthesizer
+        Versioned Unit Catalog
                     │
                     ▼
-         CircuitUnitDesign (IR)
+       Primitive / Compound Body
+                    │
+                    ▼
+      Deterministic Flat IR
                     │
              ┌──────┴──────┐
              ▼             ▼
@@ -58,11 +63,12 @@ LLM 可以理解玩家需求和解释方案，但单元构造、仿真与验证�
 
 ### 3.1 Request
 
-`CircuitUnitRequest` 是标准单元的编译输入：
+`CircuitUnitRequest` 是单元 catalog 的编译输入：
 
-- `unit_kind`：`sr-flip-flop`、`counter` 或 `timer`；
+- `unit_kind`：`sr-flip-flop`、`counter`、`timer` 或 `delayed-latch`；
+- `variant`、`version` 和 `implementation_id`：可选的行为与实现选择；
 - `name`：设计标识；
-- `state_signal`、`set_signal`、`reset_signal` 等信号映射；
+- `state_signal`、`set_signal`、`reset_signal`、`trigger_signal` 等信号映射；
 - `step`：counter 每个输入脉冲的增量；
 - `duration_ticks`：timer 周期。
 
@@ -74,6 +80,11 @@ LLM 可以理解玩家需求和解释方案，但单元构造、仿真与验证�
 - arithmetic、decider 和 constant combinator；
 - 多条件表达式；
 - 单元参数、延迟、假设和不变量。
+- resolved unit ref、implementation、source map 和 resolution lock。
+
+Compound authoring IR 额外保存 child instance、typed port 和 logical net。它经过递归校验和
+deterministic flattening 后进入现有 `CircuitUnitDesign`。完整模型见
+[Compound Circuit Unit Design](circuit-composition.md)。
 
 IR 中的网络是逻辑网络。Blueprint Compiler 负责把它们变成实际红/绿线、实体坐标、方向和
 Factorio blueprint string。
@@ -92,7 +103,9 @@ Factorio blueprint string。
 | --- | --- | ---: | --- |
 | SR flip-flop | `set`, `reset`, `q` | 1 decider | set 后保存 `q=1`；reset 优先并清零 |
 | Counter | `pulse`, `reset`, `count` | 1 arithmetic + 1 decider | 每 tick 累加 `pulse * step`；reset 清零 |
-| Timer | `enable`, `reset`, `elapsed`, `done` | 3 deciders | enable 时计数，到期发出 done 并开始下一周期 |
+| Repeating timer | `enable`, `reset`, `elapsed`, `done` | 3 deciders | enable 时计数，到期发出 done 并开始下一周期 |
+| One-shot timer | `trigger`, `reset`, `elapsed`, `done` | 4 deciders | trigger 后计时，只发出一次 done 并停止 |
+| Delayed latch | `start`, `reset`, `q` | one-shot + SR | 延时后置位 q，并保持到 reset |
 
 第一版 `FF` 明确定义为 reset-priority SR flip-flop。D flip-flop、T flip-flop 和边沿触发器将作为
 独立单元加入，避免用含糊的 `FF` 名称隐藏不同语义。
@@ -114,8 +127,10 @@ Factorio blueprint string。
 
 ```text
 normalize_request
-  → select_standard_unit
-  → synthesize_ir
+  → resolve_catalog_variant
+  → materialize_primitive_or_compound
+  → validate_ports_and_logical_nets
+  → deterministic_flatten
   → simulate_reference_scenarios
   → check_invariants
       ├─ failed → reject_with_trace
@@ -149,7 +164,9 @@ Blueprint Compiler 使用以下步骤：
 | --- | --- | ---: |
 | SR flip-flop | control=red, state=green | 2 anchors + 1 decider |
 | Counter | control=red, state=green | 2 anchors + 2 combinators |
-| Timer | control=red, state=green, output=red | 3 anchors + 3 deciders |
+| Repeating timer | control=red, state=green, output=red | 3 anchors + 3 deciders |
+| One-shot timer | control=red, state=green, output=red | 3 anchors + 4 deciders |
+| Delayed latch | merged control=red, timer/latch state=green | 3 anchors + 5 deciders |
 
 每个 anchor 的游戏内 description 会列出逻辑网络、颜色和端口信号。把外部输入/消费者接到对应
 anchor 即可；不要向 state feedback 网络额外发送同名状态信号。
@@ -185,7 +202,19 @@ PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
   generate-circuit-blueprint counter --step 2 --format json
 ```
 
-使用本机 Factorio 2.1 在隔离临时目录中验证三个标准单元的导入和重新导出：
+查看 unit catalog，并生成 compound delayed latch：
+
+```zsh
+PYTHONPATH=agent-factorio .venv/bin/python -m runtime list-circuit-units
+
+PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
+  generate-circuit-blueprint delayed-latch \
+  --name delayed-latch-5s \
+  --duration-ticks 300
+```
+
+使用本机 Factorio 2.1 在隔离临时目录中验证基础单元、one-shot variant 和 compound delayed
+latch 的导入与重新导出：
 
 ```zsh
 FACTORIO_INTEGRATION=1 PYTHONPATH=agent-factorio \
@@ -196,19 +225,21 @@ FACTORIO_INTEGRATION=1 PYTHONPATH=agent-factorio \
 ## 9. Next Steps
 
 1. Existing Circuit Reader：从实时感知上下文重建已有组合器和红/绿网络。
-2. Unit catalog：edge detector、one-shot、pulse stretcher、clock divider、latch、rate meter、
-   hysteresis、multiplexer 和 priority encoder。
+2. Unit catalog：edge detector、pulse stretcher、clock divider、rate meter、hysteresis、
+   multiplexer 和 priority encoder。
 3. Property testing：随机输入序列、边界值和 32-bit 溢出验证。
-4. Composition：通过端口连接多个已验证单元，再对组合后的 graph 执行仿真和蓝图布局。
-5. Layout optimization：减少 anchor、wire 和占地，并在超过单根线距离时自动插入 relay。
+4. Compound authoring tool：让 Main Agent 通过结构化请求创建新的层级 composition。
+5. Hierarchical layout：保留 child bounding box，减少 anchor、wire 和占地，并自动插入 relay。
 
 ## 10. Current Boundary
 
-- 已实现：标准单元合成、类型化 IR、tick 仿真、行为验证、红/绿线分配、物理布局、蓝图编码、
-  解码回读和 Factorio 2.1 实机导入测试。
+- 已实现：versioned catalog、timer behavior variants、层级 compound IR、typed logical net、递归检查、
+  driver/signal 验证、resolution lock、source map、deterministic flattening、tick 仿真、红/绿线分配、
+  蓝图编码和 delayed latch 端到端生成。
 - 当前 signal type 推断规则：`signal-*` 为 virtual signal，其余默认为 item signal；fluid signal
   的显式类型配置尚未实现。
-- 未实现：自动放置蓝图、已有网络感知、多单元组合布局和长距离 relay。
+- 未实现：自动放置蓝图、保留 child bounding box 的层级布局、长距离 relay 和任意 compound 的
+  Agent authoring tool。当前 compound 先展开为 flat IR，再复用现有物理编译器。
 - 安全边界：生成蓝图是纯离线计算；导入和放置仍由玩家决定。
 
 ## 11. References

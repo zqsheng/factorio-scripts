@@ -26,6 +26,8 @@ filesystem notifications. There is no periodic world scan, server, port, or pass
   solver pipeline, outputs, and acceptance criteria.
 - [Circuit subagent](docs/circuit-subagent.md): standard circuit units, typed IR,
   tick simulation, behavioral validation, and the blueprint boundary.
+- [Circuit composition](docs/circuit-composition.md): versioned unit variants,
+  compound units, logical nets, deterministic flattening, and hierarchical layout.
 
 The live bridge retrieves the character's spacetime coordinate and bounded local
 environment without changing the game world:
@@ -84,6 +86,22 @@ Generate and validate a reusable circuit unit:
 ```zsh
 PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
   design-circuit-unit timer --duration-ticks 180
+```
+
+List the versioned unit catalog and available variants:
+
+```zsh
+PYTHONPATH=agent-factorio .venv/bin/python -m runtime list-circuit-units
+```
+
+Generate a one-shot timer or a compound delayed latch:
+
+```zsh
+PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
+  design-circuit-unit timer --variant one-shot --duration-ticks 180
+
+PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
+  design-circuit-unit delayed-latch --duration-ticks 180
 ```
 
 Generate a Factorio 2.1 importable circuit blueprint string:
@@ -181,7 +199,7 @@ Validate configuration without sending a model request:
 Interactive terminal mode:
 
 ```zsh
-./agent-factorio/launch_cli.sh
+./agent-factorio/launch.sh
 ```
 
 ## Knowledge Assistant Search Provider
@@ -189,13 +207,13 @@ Interactive terminal mode:
 Tavily search is enabled by default and works with the DeepSeek agent:
 
 ```zsh
-ENABLE_TAVILY_SEARCH=1 ./agent-factorio/launch_cli.sh
+ENABLE_TAVILY_SEARCH=1 ./agent-factorio/launch.sh
 ```
 
 Run without web search:
 
 ```zsh
-ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch_cli.sh
+ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch.sh
 ```
 
 ## Files
@@ -204,14 +222,15 @@ ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch_cli.sh
 - `assistant_cli.py`: Interactive terminal client with checkpointed sessions.
 - `llm_config.py`: Shared LangChain model, endpoint, key, timeout, and retry configuration.
 - `instruction.md`: Shared behavior and evidence rules.
-- `launch_cli.sh`: Validates configuration and starts the terminal client.
+- `launch.sh`: Validates configuration and starts the terminal client.
 - `runtime/`: Checkpointed context-aware agent loop and contracts.
 - `runtime/context.py`: Sources, freshness, unknowns, environment observations,
   and task-scoped `GameContext` construction.
 - `runtime/perception.py`: Read-only environment, entity, and local-summary skills.
-- `runtime/circuit/`: Circuit Subagent, standard units, IR, tick simulator, and
-  Factorio blueprint compiler.
+- `runtime/circuit/`: Versioned unit catalog, primitive and compound IR,
+  deterministic flattening, tick simulator, and Factorio blueprint compiler.
 - `factorio-mod/`: Read-only Factorio bridge mod and isolated mod list.
 - `tests/`: Main-loop and bridge contract tests.
 - `docs/design.md`: Context-aware design assistant system design.
 - `docs/roadmap.md`: Design assistant implementation roadmap.
+- `docs/circuit-composition.md`: Compound circuit unit and compilation design.

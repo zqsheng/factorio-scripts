@@ -24,6 +24,8 @@ tags
 !agent-factorio/docs/*.md
 !agent-factorio/runtime/
 !agent-factorio/runtime/*.py
+!agent-factorio/runtime/circuit/
+!agent-factorio/runtime/circuit/*.py
 !agent-factorio/factorio-mod/
 !agent-factorio/factorio-mod/mod-list.json
 !agent-factorio/factorio-mod/agent-factorio-bridge_0.1.0/
