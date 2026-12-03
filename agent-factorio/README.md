@@ -152,6 +152,7 @@ LangGraph router
 
 ## Knowledge Assistant Requirements
 
+- Game target: Factorio 2.0.x with Space Age
 - Python 3.13+
 - An API key for the selected LLM provider
 - Tavily API key for web search (enabled by default)

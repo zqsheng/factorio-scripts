@@ -314,16 +314,25 @@ def search_buildings(query: str) -> dict[str, Any]:
 @tool("search_factorio_docs")
 def tavily_search(query: str) -> dict[str, Any]:
     """Search current Factorio documentation and return source-backed results."""
-    from tavily import TavilyClient
-
     api_key = os.getenv("TAVILY_API_KEY")
     if not api_key:
         return {"error": "TAVILY_API_KEY is not configured."}
-    payload = TavilyClient(api_key=api_key).search(
-        query=query,
-        search_depth="basic",
-        max_results=5,
-    )
+    try:
+        from tavily import TavilyClient
+
+        payload = TavilyClient(api_key=api_key).search(
+            query=query,
+            search_depth="basic",
+            max_results=5,
+        )
+    except Exception as exc:  # network failures must not crash the session
+        return {
+            "error": f"search failed: {exc}",
+            "hint": (
+                "check network access to api.tavily.com (proxy?), or "
+                "disable search with ENABLE_TAVILY_SEARCH=0"
+            ),
+        }
     return {
         "query": query,
         "results": [

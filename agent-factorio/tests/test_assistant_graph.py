@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from uuid import uuid4
 
 import pytest
@@ -9,7 +11,12 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 
-from agent import build_assistant_graph, generate_circuit_blueprint, route_request
+from agent import (
+    build_assistant_graph,
+    generate_circuit_blueprint,
+    route_request,
+    tavily_search,
+)
 
 
 class ToolCapableFakeModel(FakeMessagesListChatModel):
@@ -67,6 +74,26 @@ def test_circuit_tool_returns_valid_blueprint() -> None:
 
     assert result["validation"]["valid"] is True
     assert result["blueprint_string"].startswith("0")
+
+
+def test_tavily_search_returns_error_instead_of_crashing(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "test-key")
+
+    class FailingClient:
+        def __init__(self, api_key: str) -> None:
+            pass
+
+        def search(self, **kwargs):
+            raise RuntimeError("SSL: connection exploded")
+
+    monkeypatch.setitem(sys.modules, "tavily", types.SimpleNamespace(TavilyClient=FailingClient))
+
+    result = tavily_search.invoke({"query": "biolab recipe"})
+
+    assert "search failed" in result["error"]
+    assert "ENABLE_TAVILY_SEARCH=0" in result["hint"]
 
 
 def test_graph_executes_tool_and_returns_to_specialist() -> None:
