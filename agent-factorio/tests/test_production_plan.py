@@ -88,6 +88,15 @@ def fixture_payload() -> dict:
                 "products": {"c": 1.0},
             },
         },
+        "buildings": {
+            "lab": {"width": 3, "height": 3, "module_slots": 2},
+            "biolab": {"width": 5, "height": 5, "module_slots": 4},
+        },
+        "belt_tiers": {
+            "yellow": {"speed": 1.875, "underground_max_distance": 4},
+            "red": {"speed": 3.75, "underground_max_distance": 4},
+            "blue": {"speed": 5.625, "underground_max_distance": 4},
+        },
     }
 
 

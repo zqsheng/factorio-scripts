@@ -17,6 +17,43 @@ class MachineSpec(FrozenModel):
     crafting_speed: float = Field(gt=0)
     energy_kw: float = Field(ge=0)
     module_slots: int = Field(default=0, ge=0)
+    width: int | None = Field(default=None, gt=0)
+    height: int | None = Field(default=None, gt=0)
+
+    @property
+    def footprint(self) -> tuple[int, int] | None:
+        if self.width is None or self.height is None:
+            return None
+        return (self.width, self.height)
+
+
+class BuildingSpec(FrozenModel):
+    """One non-crafting building (e.g. labs) exported from Factorio prototypes."""
+
+    name: str
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    module_slots: int = Field(default=0, ge=0)
+
+
+ITEMS_PER_BELT_TILE = 8  # game constant: 4 items per lane, 2 lanes per tile
+
+
+class BeltTierSpec(FrozenModel):
+    """One belt tier exported from Factorio prototypes.
+
+    `speed` is the raw prototype tiles/second; item throughput is derived.
+    The relative underground cost is a modeling weight and lives in the
+    layout model, not here — the game has no prices.
+    """
+
+    name: str
+    speed: float = Field(gt=0)
+    underground_max_distance: int = Field(gt=0)
+
+    @property
+    def throughput_items_per_second(self) -> float:
+        return self.speed * ITEMS_PER_BELT_TILE
 
 
 class RecipeSpec(FrozenModel):

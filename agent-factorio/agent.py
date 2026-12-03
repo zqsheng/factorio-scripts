@@ -21,11 +21,14 @@ from runtime import (
     CircuitSubagent,
     CircuitUnitRequest,
     FactorioBridgeError,
+    LayoutOptimizer,
+    LayoutPlanningError,
     ProductionCalculator,
     ProductionRequest,
     PrototypeData,
     SinglePlayerEventBridge,
     build_default_circuit_catalog,
+    configure_belt_tiers,
     create_sqlite_checkpointer,
     default_game_data_path,
 )
@@ -67,7 +70,9 @@ missing game data, tell the user to export it from the bridge mod
 
 
 def _load_prototype_data() -> PrototypeData:
-    return PrototypeData.load(default_game_data_path())
+    data = PrototypeData.load(default_game_data_path())
+    configure_belt_tiers(data.belt_tiers)
+    return data
 
 
 def _parse_assignments(pairs: list[str], label: str) -> dict[str, str]:
@@ -153,6 +158,148 @@ def plan_production(
     result = plan.model_dump(mode="json")
     result["valid"] = plan.valid
     return result
+
+
+def _parse_point(token: str) -> tuple[int, int]:
+    parts = token.strip().split(",")
+    if len(parts) != 2:
+        raise ValueError(f"expected x,y, got {token!r}")
+    try:
+        return int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise ValueError(f"integer coordinates required, got {token!r}") from exc
+
+
+@tool("plan_belt_layout")
+def plan_belt_layout(
+    width: int,
+    height: int,
+    links: list[str],
+    obstacles: list[str] | None = None,
+    labs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Route belts on a width x height grid with A* and return metrics plus a rendered map.
+
+    Args:
+        width: grid width in tiles.
+        height: grid height in tiles.
+        links: belt requests as "sx,sy->tx,ty[=yellow|red|blue][@name]".
+        obstacles: blocked tiles as "x,y" strings.
+        labs: building footprints to reserve as "x,y=WxH[@name]" (top-left tile).
+    """
+    try:
+        # Belt tier properties come from exported game data.
+        _load_prototype_data()
+        optimizer = LayoutOptimizer(width=width, height=height)
+        for token in obstacles or []:
+            x, y = _parse_point(token)
+            optimizer.grid.obstacles.add((x, y))
+        for token in labs or []:
+            position, sep, rest = token.partition("=")
+            if not sep:
+                raise ValueError(
+                    f"expected building as x,y=WxH[@name], got {token!r}"
+                )
+            dims, at, name = rest.partition("@")
+            width_token, x_sep, height_token = dims.strip().partition("x")
+            if not x_sep:
+                raise ValueError(
+                    f"expected building dimensions as WxH, got {dims!r}"
+                )
+            optimizer.add_building(
+                position=_parse_point(position),
+                width=int(width_token),
+                height=int(height_token),
+                name=name.strip() if at else "",
+            )
+        for token in links:
+            source_part, arrow, target_part = token.partition("->")
+            if not arrow:
+                raise ValueError(f"expected link as sx,sy->tx,ty, got {token!r}")
+            coordinates, eq, rest = target_part.partition("=")
+            tier_name, at, name = rest.partition("@")
+            optimizer.add_link(
+                _parse_point(source_part),
+                _parse_point(coordinates),
+                name=name.strip() if at else "",
+                tier=BeltKind(tier_name.strip()) if eq else BeltKind.YELLOW,
+            )
+        network = optimizer.optimize()
+    except (LayoutPlanningError, ValueError) as exc:
+        return {"error": str(exc)}
+    return {
+        "valid": True,
+        "metrics": {
+            "total_length": network.total_length,
+            "total_turns": network.total_turns,
+            "average_travel_time": network.average_travel_time,
+            "bottleneck_capacity": network.bottleneck_capacity,
+            "total_cost": network.total_cost,
+        },
+        "paths": [
+            {
+                "source": list(path.source),
+                "target": list(path.target),
+                "tier": str(path.segments[0].tier) if path.segments else None,
+                "length": path.length,
+                "turns": path.turns,
+                "travel_time": path.travel_time,
+                "capacity": path.capacity,
+                "cost": path.cost,
+                "path": [list(point) for point in path.full_path],
+            }
+            for path in network.paths
+        ],
+        "render": optimizer.render(network),
+    }
+
+
+@tool("search_buildings")
+def search_buildings(query: str) -> dict[str, Any]:
+    """Find exported building footprints (labs, machines) by name substring."""
+    try:
+        data = _load_prototype_data()
+    except ValueError as exc:
+        return {"error": str(exc)}
+    needle = query.strip().lower()
+    if not needle:
+        return {"error": "query cannot be empty"}
+    matches = []
+    for name in sorted(data.buildings):
+        building = data.buildings[name]
+        if needle in name.lower():
+            matches.append(
+                {
+                    "name": name,
+                    "width": building.width,
+                    "height": building.height,
+                    "module_slots": building.module_slots,
+                }
+            )
+    for name in sorted(data.machines):
+        machine = data.machines[name]
+        if needle in name.lower() and machine.footprint is not None:
+            width, height = machine.footprint
+            matches.append(
+                {
+                    "name": name,
+                    "width": width,
+                    "height": height,
+                    "module_slots": machine.module_slots,
+                }
+            )
+        if len(matches) >= 20:
+            break
+    if not matches:
+        return {
+            "error": f"no exported building matches {query!r}",
+            "hint": "building footprints come from the bridge mod export (game-data.json)",
+        }
+    return {
+        "source": "exported game prototypes (game-data.json)",
+        "query": query,
+        "matches": matches,
+    }
 
 
 @tool("search_factorio_docs")
@@ -389,9 +536,14 @@ def build_default_tools() -> dict[Domain, list[BaseTool]]:
         observe_circuit_network,
     ]
     production_tools = [search_production_recipes, plan_production]
+    layout_tools = [
+        plan_belt_layout,
+        search_buildings,
+        *production_tools,
+    ]
     return {
         "general": [*perception_tools, *search_tools],
-        "layout": [*perception_tools, *search_tools],
+        "layout": [*layout_tools, *perception_tools, *search_tools],
         "blueprint": [
             list_circuit_units,
             generate_circuit_blueprint,

@@ -131,8 +131,9 @@ routing, tool loops, checkpoints, and resumable state. Google ADK is not used.
 
 One graph routes requests to `general`, `layout`, `blueprint`, `circuit`, or
 `quantify` specialist nodes. These nodes share one configured chat model.
-Circuit generation and production quantification are allowlisted deterministic
-tools backed by `CircuitSubagent` and `ProductionCalculator` — not a second
+Circuit generation, production quantification, and belt routing are
+allowlisted deterministic tools backed by `CircuitSubagent`,
+`ProductionCalculator`, and the ported `LayoutOptimizer` — not a second
 agent framework.
 
 ```text
@@ -263,7 +264,8 @@ ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch.sh
 - `runtime/circuit/`: Versioned unit catalog, primitive and compound IR,
   deterministic flattening, tick simulator, and Factorio blueprint compiler.
 - `runtime/layout/`: Belt-routing engine (A* with turn penalties, surface and
-  underground segments, lab footprints) ported from `layout-optimizer/`.
+  underground segments, generic building footprints) ported from
+  `layout-optimizer/`.
 - `runtime/production/`: Helmod-style production quantification — rates to
   machine counts, rated netlist flows, and honest unresolved reporting.
 - `factorio-mod/`: Read-only Factorio bridge mod and isolated mod list.

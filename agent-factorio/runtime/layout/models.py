@@ -1,100 +1,116 @@
-"""Typed belt-routing and lab models ported from the layout-optimizer project."""
+"""Typed belt-routing models ported from the layout-optimizer project.
+
+Belt tier properties are game data (PrototypeData.belt_tiers) resolved through
+configure_belt_tiers(); entities are generic Building footprints.
+"""
 
 from __future__ import annotations
 
-from enum import StrEnum
+from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ..models import FrozenModel
+from ..production.models import BeltTierSpec
 
 Point = tuple[int, int]
 
 
-class BeltKind(StrEnum):
-    YELLOW = "yellow"
-    RED = "red"
-    BLUE = "blue"
+# Belt tiers are game data (PrototypeData.belt_tiers), not hardcoded values.
+# The models below resolve tier properties through this registry, populated by
+# configure_belt_tiers() whenever game data is loaded.
+_belt_tiers: dict[str, BeltTierSpec] = {}
 
 
-BELT_SPEED: dict[BeltKind, float] = {
-    BeltKind.YELLOW: 15.0,
-    BeltKind.RED: 30.0,
-    BeltKind.BLUE: 45.0,
-}
-BELT_COST: dict[BeltKind, int] = {
-    BeltKind.YELLOW: 10,
-    BeltKind.RED: 20,
-    BeltKind.BLUE: 30,
-}
+def configure_belt_tiers(tiers: Mapping[str, BeltTierSpec]) -> None:
+    global _belt_tiers
+    _belt_tiers = dict(tiers)
 
 
-class UndergroundBeltKind(StrEnum):
-    YELLOW = "yellow"
-    RED = "red"
-    BLUE = "blue"
+def belt_tier(tier: str) -> BeltTierSpec:
+    spec = _belt_tiers.get(tier)
+    if spec is None:
+        available = ", ".join(sorted(_belt_tiers)) or "none loaded"
+        raise ValueError(f"unknown belt tier {tier!r} (loaded tiers: {available})")
+    return spec
 
 
-UNDERGROUND_SPEED = BELT_SPEED
-UNDERGROUND_COST_PER_UNIT = BELT_COST
-UNDERGROUND_MAX_DISTANCE: dict[UndergroundBeltKind, int] = {
-    UndergroundBeltKind.YELLOW: 4,
-    UndergroundBeltKind.RED: 4,
-    UndergroundBeltKind.BLUE: 4,
-}
-
-
-class BeltSegment(FrozenModel):
-    """Segment of a belt path: either surface belt or underground segment."""
+class FlowSegment(FrozenModel):
+    """One contiguous run of belt, underground belt, or pipe of a single tier."""
 
     path: tuple[Point, ...] = Field(min_length=1)
-    mode: Literal["belt", "underground"] = "belt"
-    belt_kind: BeltKind = BeltKind.YELLOW
-    underground_kind: UndergroundBeltKind | None = None
-    direction: Point | None = None
+    mode: Literal["belt", "underground", "pipe"] = "belt"
+    tier: str = "yellow"
+
+    @model_validator(mode="after")
+    def validate_path(self) -> "FlowSegment":
+        for (ax, ay), (bx, by) in zip(self.path, self.path[1:]):
+            if abs(ax - bx) + abs(ay - by) != 1:
+                raise ValueError("segment path must move between adjacent tiles")
+        if self.mode == "underground":
+            max_distance = belt_tier(self.tier).underground_max_distance
+            if self.length > max_distance:
+                raise ValueError(
+                    f"underground segment length {self.length} exceeds tier "
+                    f"maximum {max_distance}"
+                )
+        return self
 
     @property
     def length(self) -> int:
         return max(0, len(self.path) - 1)
 
     @property
-    def segment_speed(self) -> float:
-        if self.mode == "belt":
-            return BELT_SPEED[self.belt_kind]
-        if self.underground_kind is None:
-            return BELT_SPEED[BeltKind.YELLOW]
-        return UNDERGROUND_SPEED[self.underground_kind]
+    def medium_family(self) -> Literal["item", "fluid"]:
+        return "fluid" if self.mode == "pipe" else "item"
+
+    @property
+    def speed(self) -> float:
+        """Item throughput for belt/underground; pipes have no constant speed."""
+        if self.mode == "pipe":
+            raise ValueError(
+                "pipe throughput decays with run length; "
+                "it is not a constant per segment"
+            )
+        return belt_tier(self.tier).throughput_items_per_second
 
     @property
     def travel_time(self) -> float:
-        return self.length / self.segment_speed
+        return self.length / self.speed
 
     @property
     def segment_cost(self) -> float:
-        if self.mode == "belt":
-            return float(self.length)
-        if self.underground_kind is None:
-            return 0.0
-        return float(self.length * UNDERGROUND_COST_PER_UNIT[self.underground_kind])
+        return float(self.length)
 
     @property
     def resolved_direction(self) -> Point | None:
-        if self.direction is not None:
-            return self.direction
         if len(self.path) >= 2:
             (ax, ay), (bx, by) = self.path[0], self.path[1]
             return (bx - ax, by - ay)
         return None
 
 
-class BeltPath(FrozenModel):
-    """A belt path composed of one or more segments."""
+class FlowPath(FrozenModel):
+    """A routed line composed of segments of one medium (items or fluids)."""
 
     source: Point
     target: Point
     turn_penalty: float = 2.0
-    segments: tuple[BeltSegment, ...] = Field(min_length=1)
+    segments: tuple[FlowSegment, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_single_medium(self) -> "FlowPath":
+        families = {segment.medium_family for segment in self.segments}
+        if len(families) > 1:
+            raise ValueError(
+                "a flow path cannot mix item and fluid segments"
+            )
+        if self.is_loop and self.length < 4:
+            raise ValueError(
+                "closed flow loops must span at least 4 tiles"
+            )
+        return self
 
     @classmethod
     def from_path(
@@ -103,21 +119,25 @@ class BeltPath(FrozenModel):
         target: Point,
         path: list[Point] | tuple[Point, ...],
         *,
-        belt_kind: BeltKind = BeltKind.YELLOW,
+        tier: str = "yellow",
         turn_penalty: float = 2.0,
-    ) -> "BeltPath":
+    ) -> "FlowPath":
         return cls(
             source=source,
             target=target,
             turn_penalty=turn_penalty,
             segments=(
-                BeltSegment(
+                FlowSegment(
                     path=tuple(path),
                     mode="belt",
-                    belt_kind=belt_kind,
+                    tier=tier,
                 ),
             ),
         )
+
+    @property
+    def medium_family(self) -> Literal["item", "fluid"]:
+        return self.segments[0].medium_family
 
     @property
     def full_path(self) -> tuple[Point, ...]:
@@ -130,29 +150,46 @@ class BeltPath(FrozenModel):
         return tuple(points)
 
     @property
+    def is_loop(self) -> bool:
+        points = self.full_path
+        return len(points) >= 2 and points[0] == points[-1]
+
+    @property
     def length(self) -> int:
         return sum(segment.length for segment in self.segments)
 
     @property
     def turns(self) -> int:
         points = self.full_path
-        if len(points) < 3:
+        directions = [
+            (second[0] - first[0], second[1] - first[1])
+            for first, second in zip(points, points[1:])
+        ]
+        if not directions:
             return 0
-        count = 0
-        for first, second, third in zip(points, points[1:], points[2:]):
-            current_direction = (second[0] - first[0], second[1] - first[1])
-            next_direction = (third[0] - second[0], third[1] - second[1])
-            if current_direction != next_direction:
-                count += 1
-        return count
+        if self.is_loop:
+            # a closed ring counts the wrap-around corner too
+            return sum(
+                1
+                for index in range(len(directions))
+                if directions[index] != directions[(index + 1) % len(directions)]
+            )
+        return sum(
+            1
+            for first, second in zip(directions, directions[1:])
+            if first != second
+        )
 
     @property
     def travel_time(self) -> float:
         return sum(segment.travel_time for segment in self.segments)
 
     @property
-    def capacity(self) -> float:
-        return min(segment.segment_speed for segment in self.segments)
+    def capacity(self) -> float | None:
+        """Item throughput for item paths; None for fluid paths."""
+        if self.medium_family == "fluid":
+            return None
+        return min(segment.speed for segment in self.segments)
 
     @property
     def cost(self) -> float:
@@ -161,10 +198,13 @@ class BeltPath(FrozenModel):
         )
 
     def describe(self) -> str:
+        capacity = (
+            f"{self.capacity:.1f}" if self.capacity is not None else "n/a"
+        )
         return (
-            f"BeltPath({self.source} -> {self.target}, length={self.length}, "
+            f"FlowPath({self.source} -> {self.target}, length={self.length}, "
             f"turns={self.turns}, travel_time={self.travel_time:.2f}s, "
-            f"capacity={self.capacity:.1f}, cost={self.cost:.1f})"
+            f"capacity={capacity}, cost={self.cost:.1f})"
         )
 
 
@@ -172,11 +212,15 @@ class Link(FrozenModel):
     source: Point
     target: Point
     name: str = ""
-    belt_kind: BeltKind = BeltKind.YELLOW
+    tier: str = "yellow"
 
 
-class BeltNetwork(FrozenModel):
-    paths: tuple[BeltPath, ...] = ()
+class FlowNetwork(FrozenModel):
+    """A routed network of item/fluid lines plus its connection elements."""
+
+    paths: tuple[FlowPath, ...] = ()
+    inserters: tuple["Inserter", ...] = ()
+    junctions: tuple["FlowJunction", ...] = ()
 
     @property
     def total_length(self) -> int:
@@ -193,263 +237,162 @@ class BeltNetwork(FrozenModel):
         return sum(path.travel_time for path in self.paths) / len(self.paths)
 
     @property
-    def bottleneck_capacity(self) -> float:
-        if not self.paths:
-            return 0.0
-        return min(path.capacity for path in self.paths)
+    def bottleneck_capacity(self) -> float | None:
+        capacities = [
+            path.capacity for path in self.paths if path.capacity is not None
+        ]
+        if not capacities:
+            return None
+        return min(capacities)
 
     @property
     def total_cost(self) -> float:
         return sum(path.cost for path in self.paths)
 
+    def _junction_feeder_capacity(self, junction: "FlowJunction") -> float | None:
+        """Conservative item capacity arriving at the junction input ports."""
+        feeder_capacities = [
+            path.capacity
+            for path in self.paths
+            if path.capacity is not None and path.target in junction.inputs
+        ]
+        if not feeder_capacities:
+            return None
+        return min(feeder_capacities)
+
+    def junction_output_capacity(
+        self, junction: "FlowJunction", output_index: int
+    ) -> float | None:
+        """Item capacity available at one output port of a junction.
+
+        Returns None when nothing feeds the junction, or (priority mode) when
+        the remainder after the priority output cannot be determined yet.
+        """
+        if junction not in self.junctions:
+            raise ValueError("junction is not part of this network")
+        if not 0 <= output_index < len(junction.outputs):
+            raise ValueError(f"output index {output_index} out of range")
+        incoming = self._junction_feeder_capacity(junction)
+        if incoming is None:
+            return None
+        if junction.split_mode == "balanced":
+            return incoming / len(junction.outputs)
+        if junction.priority_output_index == output_index:
+            return incoming
+        return None
+
     def summary(self) -> str:
+        bottleneck = (
+            f"{self.bottleneck_capacity:.1f}"
+            if self.bottleneck_capacity is not None
+            else "n/a"
+        )
         return (
-            f"BeltNetwork(total_length={self.total_length}, total_turns={self.total_turns}, "
+            f"FlowNetwork(total_length={self.total_length}, total_turns={self.total_turns}, "
             f"avg_travel_time={self.average_travel_time:.2f}s, "
-            f"bottleneck_capacity={self.bottleneck_capacity:.1f}, "
+            f"bottleneck_capacity={bottleneck}, "
             f"total_cost={self.total_cost:.1f})"
         )
 
 
-class UndergroundBelt(FrozenModel):
+class Building(FrozenModel):
+    """A placed building footprint reserved on the routing grid.
+
+    Buildings are geometry only here — prototype properties (speed, slots,
+    power) come from the exported game data, not from per-entity classes.
+    """
+
+    name: str = ""
     position: Point
-    belt_kind: UndergroundBeltKind = UndergroundBeltKind.YELLOW
-    direction: Point | None = None
-
-    @property
-    def cost(self) -> int:
-        return UNDERGROUND_COST_PER_UNIT[self.belt_kind]
-
-    @property
-    def speed(self) -> float:
-        return UNDERGROUND_SPEED[self.belt_kind]
-
-    @property
-    def max_distance(self) -> int:
-        return UNDERGROUND_MAX_DISTANCE[self.belt_kind]
-
-    def describe(self) -> str:
-        return (
-            f"UndergroundBelt({self.position}, kind={self.belt_kind}, "
-            f"speed={self.speed:.1f}, max_distance={self.max_distance}, cost={self.cost}, "
-            f"direction={self.direction})"
-        )
-
-
-class UndergroundBeltPath(FrozenModel):
-    source: Point
-    target: Point
-    path: tuple[Point, ...] = Field(min_length=1)
-    belt_kind: UndergroundBeltKind = UndergroundBeltKind.YELLOW
-
-    @property
-    def length(self) -> int:
-        return max(0, len(self.path) - 1)
-
-    @property
-    def total_cost(self) -> int:
-        return self.length * UNDERGROUND_COST_PER_UNIT[self.belt_kind]
-
-    @property
-    def speed(self) -> float:
-        return UNDERGROUND_SPEED[self.belt_kind]
-
-    @property
-    def capacity(self) -> float:
-        return UNDERGROUND_SPEED[self.belt_kind]
-
-    @property
-    def travel_time(self) -> float:
-        return self.length / UNDERGROUND_SPEED[self.belt_kind]
-
-    def is_valid_distance(self) -> bool:
-        return self.length <= UNDERGROUND_MAX_DISTANCE[self.belt_kind]
-
-    def describe(self) -> str:
-        validity = "✓" if self.is_valid_distance() else "✗"
-        return (
-            f"UndergroundBeltPath({self.source} -> {self.target}, kind={self.belt_kind}, "
-            f"length={self.length}/{UNDERGROUND_MAX_DISTANCE[self.belt_kind]} {validity}, "
-            f"speed={self.speed:.1f}, capacity={self.capacity:.1f}, "
-            f"travel_time={self.travel_time:.2f}s, cost={self.total_cost})"
-        )
-
-
-class UndergroundBeltNetwork(FrozenModel):
-    paths: tuple[UndergroundBeltPath, ...] = ()
-
-    @property
-    def total_length(self) -> int:
-        return sum(path.length for path in self.paths)
-
-    @property
-    def total_cost(self) -> int:
-        return sum(path.total_cost for path in self.paths)
-
-    @property
-    def total_capacity(self) -> float:
-        return sum(path.capacity for path in self.paths)
-
-    @property
-    def bottleneck_capacity(self) -> float:
-        if not self.paths:
-            return 0.0
-        return min(path.capacity for path in self.paths)
-
-    @property
-    def average_travel_time(self) -> float:
-        if not self.paths:
-            return 0.0
-        return sum(path.travel_time for path in self.paths) / len(self.paths)
-
-    @property
-    def valid_paths_count(self) -> int:
-        return sum(1 for path in self.paths if path.is_valid_distance())
-
-    def summary(self) -> str:
-        validity = f"{self.valid_paths_count}/{len(self.paths)}"
-        return (
-            f"UndergroundBeltNetwork(total_length={self.total_length}, "
-            f"valid_paths={validity}, total_cost={self.total_cost}, "
-            f"bottleneck_capacity={self.bottleneck_capacity:.1f}, "
-            f"avg_travel_time={self.average_travel_time:.2f}s)"
-        )
-
-
-class LabKind(StrEnum):
-    STANDARD = "standard"
-    BIOLAB = "biolab"
-
-
-class LabProperties(FrozenModel):
-    speed_multiplier: float
-    science_drain: float
-    energy_consumption_kw: float
-    module_slots: int
-    cost: int
     dimensions: tuple[int, int]
 
-
-LAB_PROPERTIES: dict[LabKind, LabProperties] = {
-    LabKind.STANDARD: LabProperties(
-        speed_multiplier=1.0,
-        science_drain=1.0,
-        energy_consumption_kw=60.0,
-        module_slots=2,
-        cost=10,
-        dimensions=(2, 2),
-    ),
-    LabKind.BIOLAB: LabProperties(
-        speed_multiplier=2.0,
-        science_drain=0.5,
-        energy_consumption_kw=300.0,
-        module_slots=4,
-        cost=100,
-        dimensions=(5, 5),
-    ),
-}
-
-
-class Lab(FrozenModel):
-    position: Point
-    lab_kind: LabKind = LabKind.STANDARD
-    dimensions: tuple[int, int] | None = None
-
-    @property
-    def properties(self) -> LabProperties:
-        return LAB_PROPERTIES[self.lab_kind]
-
-    @property
-    def resolved_dimensions(self) -> tuple[int, int]:
-        if self.dimensions is not None:
-            return self.dimensions
-        return self.properties.dimensions
-
-    @property
-    def cost(self) -> int:
-        return self.properties.cost
-
-    @property
-    def speed_multiplier(self) -> float:
-        return self.properties.speed_multiplier
-
-    @property
-    def science_drain(self) -> float:
-        return self.properties.science_drain
-
-    @property
-    def effective_speed(self) -> float:
-        return self.properties.speed_multiplier / self.properties.science_drain
-
-    @property
-    def energy_consumption_kw(self) -> float:
-        return self.properties.energy_consumption_kw
-
-    @property
-    def module_slots(self) -> int:
-        return self.properties.module_slots
+    @model_validator(mode="after")
+    def validate_dimensions(self) -> "Building":
+        width, height = self.dimensions
+        if width < 1 or height < 1:
+            raise ValueError("building dimensions must be positive")
+        return self
 
     def footprint(self) -> list[Point]:
-        """Tiles occupied by this lab; `position` is the top-left corner."""
-        width, height = self.resolved_dimensions
+        """Tiles occupied by this building; `position` is the top-left corner."""
+        width, height = self.dimensions
         x0, y0 = self.position
         return [(x0 + dx, y0 + dy) for dx in range(width) for dy in range(height)]
 
-    def describe(self) -> str:
-        return (
-            f"Lab({self.position}, kind={self.lab_kind}, "
-            f"speed={self.speed_multiplier:.1f}x, drain={self.science_drain:.0%}, "
-            f"effective_speed={self.effective_speed:.2f}x, "
-            f"power={self.energy_consumption_kw:.0f}kW, "
-            f"slots={self.module_slots}, cost={self.cost})"
+
+class Inserter(FrozenModel):
+    """A placed inserter picking up at `source` and dropping at `target`.
+
+    The inserter tile sits exactly between source and target: adjacent tiles
+    (span 2) for a standard inserter, or span 4 for a long-handed inserter.
+    Throughput comes from the exported game data, not from this model.
+    """
+
+    name: str = ""
+    position: Point
+    source: Point
+    target: Point
+
+    @model_validator(mode="after")
+    def validate_alignment(self) -> "Inserter":
+        if (
+            self.source[0] + self.target[0] != 2 * self.position[0]
+            or self.source[1] + self.target[1] != 2 * self.position[1]
+        ):
+            raise ValueError("inserter position must be the midpoint of source and target")
+        span = abs(self.source[0] - self.target[0]) + abs(
+            self.source[1] - self.target[1]
         )
+        if span not in (2, 4):
+            raise ValueError(
+                f"inserter reach must span 2 (standard) or 4 (long-handed) tiles, "
+                f"got {span}"
+            )
+        return self
 
 
-class LabCluster(FrozenModel):
-    labs: tuple[Lab, ...] = ()
+class FlowJunction(FrozenModel):
+    """A splitter or merger joining belt lines (up to 2 inputs, 2 outputs).
 
-    @property
-    def lab_count(self) -> int:
-        return len(self.labs)
+    Footprint dimensions come from the exported game data; ports are the belt
+    tiles feeding into and leaving the junction. Balanced mode divides the
+    incoming capacity evenly across outputs; priority mode gives the priority
+    output everything first and leaves the remainder undetermined until the
+    downstream consumption is known.
+    """
 
-    @property
-    def total_cost(self) -> int:
-        return sum(lab.cost for lab in self.labs)
+    name: str = ""
+    position: Point
+    dimensions: tuple[int, int]
+    inputs: tuple[Point, ...] = ()
+    outputs: tuple[Point, ...] = ()
+    split_mode: Literal["balanced", "priority"] = "balanced"
+    priority_output_index: int | None = None
 
-    @property
-    def total_energy_consumption_kw(self) -> float:
-        return sum(lab.energy_consumption_kw for lab in self.labs)
+    @model_validator(mode="after")
+    def validate_ports(self) -> "FlowJunction":
+        width, height = self.dimensions
+        if width < 1 or height < 1:
+            raise ValueError("junction dimensions must be positive")
+        if not 1 <= len(self.inputs) <= 2:
+            raise ValueError(f"junction must have 1 or 2 inputs, got {len(self.inputs)}")
+        if not 1 <= len(self.outputs) <= 2:
+            raise ValueError(
+                f"junction must have 1 or 2 outputs, got {len(self.outputs)}"
+            )
+        if self.split_mode == "priority":
+            index = self.priority_output_index
+            if index is None or not 0 <= index < len(self.outputs):
+                raise ValueError(
+                    "priority junction requires priority_output_index within outputs"
+                )
+        elif self.priority_output_index is not None:
+            raise ValueError(
+                "priority_output_index is only valid with split_mode='priority'"
+            )
+        return self
 
-    @property
-    def average_speed_multiplier(self) -> float:
-        if not self.labs:
-            return 0.0
-        return sum(lab.speed_multiplier for lab in self.labs) / len(self.labs)
-
-    @property
-    def average_science_drain(self) -> float:
-        if not self.labs:
-            return 0.0
-        return sum(lab.science_drain for lab in self.labs) / len(self.labs)
-
-    @property
-    def average_effective_speed(self) -> float:
-        if not self.labs:
-            return 0.0
-        return sum(lab.effective_speed for lab in self.labs) / len(self.labs)
-
-    @property
-    def total_module_slots(self) -> int:
-        return sum(lab.module_slots for lab in self.labs)
-
-    def biolab_count(self) -> int:
-        return sum(1 for lab in self.labs if lab.lab_kind is LabKind.BIOLAB)
-
-    def summary(self) -> str:
-        return (
-            f"LabCluster(labs={self.lab_count}, biolabs={self.biolab_count()}, "
-            f"avg_speed={self.average_speed_multiplier:.1f}x, "
-            f"avg_effective_speed={self.average_effective_speed:.2f}x, "
-            f"total_power={self.total_energy_consumption_kw:.0f}kW, "
-            f"total_cost={self.total_cost})"
-        )
+    def footprint(self) -> list[Point]:
+        width, height = self.dimensions
+        x0, y0 = self.position
+        return [(x0 + dx, y0 + dy) for dx in range(width) for dy in range(height)]

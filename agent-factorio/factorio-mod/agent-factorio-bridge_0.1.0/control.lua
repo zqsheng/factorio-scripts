@@ -447,11 +447,42 @@ local function collect_game_data()
   local machines = {}
   for name, entity in pairs(game.entity_prototypes) do
     if entity.crafting_categories ~= nil and entity.crafting_speed ~= nil and entity.type ~= "player" then
-      machines[name] = {
+      local spec = {
         categories = entity.crafting_categories,
         crafting_speed = entity.crafting_speed,
         energy_kw = (entity.energy_usage or 0) / 1000,
         module_slots = entity.module_inventory_size or 0
+      }
+      local box = entity.selection_box
+      if box ~= nil then
+        spec.width = math.ceil(box[2].x - box[1].x)
+        spec.height = math.ceil(box[2].y - box[1].y)
+      end
+      machines[name] = spec
+    end
+  end
+
+  -- Non-crafting buildings relevant to layout (labs, biolabs) as footprint truth.
+  local buildings = {}
+  for name, entity in pairs(game.entity_prototypes) do
+    if entity.type == "lab" and entity.selection_box ~= nil then
+      buildings[name] = {
+        width = math.ceil(entity.selection_box[2].x - entity.selection_box[1].x),
+        height = math.ceil(entity.selection_box[2].y - entity.selection_box[1].y),
+        module_slots = entity.module_inventory_size or 0
+      }
+    end
+  end
+
+  -- Belt tiers from underground-belt prototypes. speed is the raw prototype
+  -- tiles/second; Python derives item throughput. Verify that max_distance is
+  -- exposed by the runtime API during integration.
+  local belt_tiers = {}
+  for name, entity in pairs(game.entity_prototypes) do
+    if entity.type == "underground-belt" and entity.speed ~= nil and entity.max_distance ~= nil then
+      belt_tiers[name] = {
+        speed = entity.speed,
+        underground_max_distance = entity.max_distance
       }
     end
   end
@@ -480,7 +511,9 @@ local function collect_game_data()
     exported_at_tick = game.tick,
     base_version = (game.active_mods and game.active_mods["base"]) or nil,
     machines = machines,
-    recipes = recipes
+    recipes = recipes,
+    buildings = buildings,
+    belt_tiers = belt_tiers
   }
 end
 

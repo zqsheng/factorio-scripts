@@ -42,25 +42,23 @@ class Grid:
         self,
         links: Iterable[object],
         paths: dict[str, list[Point]],
-        labs: Iterable[object] | None = None,
+        buildings: Iterable[object] | None = None,
     ) -> str:
         grid = [["." for _ in range(self.width)] for _ in range(self.height)]
 
         for x, y in self.obstacles:
             grid[y][x] = "#"
 
-        if labs:
-            for lab in labs:
+        if buildings:
+            for building in buildings:
                 try:
-                    tiles = lab.footprint()
+                    tiles = building.footprint()
                 except Exception:
-                    tiles = [getattr(lab, "position", None)]
-                kind_name = getattr(getattr(lab, "lab_kind", None), "name", "")
-                mark = "B" if kind_name == "BIOLAB" else "L"
+                    tiles = [getattr(building, "position", None)]
                 for tile in tiles:
                     lx, ly = tile
                     if 0 <= lx < self.width and 0 <= ly < self.height:
-                        grid[ly][lx] = mark
+                        grid[ly][lx] = "B"
 
         for link in links:
             sx, sy = link.source

@@ -3,6 +3,8 @@
 from .calculator import ProductionCalculator
 from .data import PrototypeData
 from .models import (
+    BeltTierSpec,
+    BuildingSpec,
     FlowEdge,
     MachineSpec,
     ProductionLine,
@@ -14,6 +16,8 @@ from .models import (
 )
 
 __all__ = [
+    "BeltTierSpec",
+    "BuildingSpec",
     "FlowEdge",
     "MachineSpec",
     "ProductionCalculator",

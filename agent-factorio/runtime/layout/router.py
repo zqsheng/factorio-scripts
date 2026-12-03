@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from .grid import Grid, Point, a_star, manhattan
-from .models import BeltKind, BeltNetwork, BeltPath, Lab, LabKind, Link
+from .models import Building, FlowJunction, FlowNetwork, FlowPath, Inserter, Link
 
 
 class LayoutPlanningError(ValueError):
@@ -20,7 +20,9 @@ class LayoutOptimizer:
     ):
         self.grid = Grid(width, height, obstacles)
         self.links: list[Link] = []
-        self.labs: list[Lab] = []
+        self.buildings: list[Building] = []
+        self.inserters: list[Inserter] = []
+        self.junctions: list[FlowJunction] = []
 
     def _is_footprint_free(self, footprint: Iterable[Point]) -> bool:
         for point in footprint:
@@ -30,23 +32,23 @@ class LayoutOptimizer:
                 return False
         return True
 
-    def find_free_position_for_lab(
+    def find_free_position(
         self,
         desired_pos: Point,
-        lab_kind: LabKind = LabKind.STANDARD,
-        dimensions: tuple[int, int] | None = None,
+        width: int,
+        height: int,
         max_search_radius: int = 10,
     ) -> Point | None:
-        """Search outward for a free top-left placement for a lab footprint."""
+        """Search outward for a free top-left placement for a footprint."""
         x0, y0 = desired_pos
         for radius in range(max_search_radius + 1):
             for dx in range(-radius, radius + 1):
                 for dy in range(-radius, radius + 1):
                     candidate = (x0 + dx, y0 + dy)
-                    lab = Lab(
-                        position=candidate, lab_kind=lab_kind, dimensions=dimensions
+                    building = Building(
+                        position=candidate, dimensions=(width, height)
                     )
-                    if self._is_footprint_free(lab.footprint()):
+                    if self._is_footprint_free(building.footprint()):
                         return candidate
         return None
 
@@ -55,43 +57,54 @@ class LayoutOptimizer:
         source: Point,
         target: Point,
         name: str = "",
-        belt_kind: BeltKind = BeltKind.YELLOW,
+        tier: str = "yellow",
     ) -> None:
         self.links.append(
-            Link(source=source, target=target, name=name or f"{source}->{target}", belt_kind=belt_kind)
+            Link(source=source, target=target, name=name or f"{source}->{target}", tier=tier)
         )
 
-    def add_lab(self, position: Point, lab_kind: LabKind = LabKind.STANDARD) -> None:
-        """Place a lab and reserve its footprint so routing avoids it."""
-        lab = Lab(position=position, lab_kind=lab_kind)
-        if not self._is_footprint_free(lab.footprint()):
+    def add_building(
+        self,
+        *,
+        position: Point,
+        width: int,
+        height: int,
+        name: str = "",
+    ) -> Building:
+        """Place a building footprint and reserve it so routing avoids it."""
+        building = Building(
+            name=name, position=position, dimensions=(width, height)
+        )
+        if not self._is_footprint_free(building.footprint()):
             raise LayoutPlanningError(
-                f"Lab footprint at {position} overlaps reserved tiles"
+                f"building footprint at {position} overlaps reserved tiles"
             )
-        self.labs.append(lab)
-        self.grid.obstacles.update(lab.footprint())
+        self.buildings.append(building)
+        self.grid.obstacles.update(building.footprint())
+        return building
 
-    def add_lab_obj(
-        self, lab: Lab, auto_place: bool = False, max_search_radius: int = 10
-    ) -> None:
-        if not self._is_footprint_free(lab.footprint()):
-            if auto_place:
-                new_pos = self.find_free_position_for_lab(
-                    lab.position, lab.lab_kind, lab.dimensions, max_search_radius
-                )
-                if new_pos is None:
-                    raise LayoutPlanningError("No free position found to place lab")
-                lab = lab.model_copy(update={"position": new_pos})
-            else:
-                raise LayoutPlanningError("Lab footprint overlaps reserved tiles")
-        self.labs.append(lab)
-        self.grid.obstacles.update(lab.footprint())
+    def add_inserter(self, inserter: Inserter) -> None:
+        self.inserters.append(inserter)
 
-    def optimize(self) -> BeltNetwork:
+    def add_junction(self, junction: FlowJunction) -> None:
+        """Place a splitter/merger and reserve its footprint."""
+        building = Building(
+            name=junction.name,
+            position=junction.position,
+            dimensions=junction.dimensions,
+        )
+        if not self._is_footprint_free(building.footprint()):
+            raise LayoutPlanningError(
+                f"junction footprint at {junction.position} overlaps reserved tiles"
+            )
+        self.junctions.append(junction)
+        self.grid.obstacles.update(building.footprint())
+
+    def optimize(self) -> FlowNetwork:
         ordered_links = sorted(
             self.links, key=lambda link: manhattan(link.source, link.target)
         )
-        paths: list[BeltPath] = []
+        paths: list[FlowPath] = []
 
         for link in ordered_links:
             temp_grid = Grid(self.grid.width, self.grid.height, self.grid.obstacles)
@@ -104,16 +117,20 @@ class LayoutOptimizer:
 
             self.grid.reserve(path_points)
             paths.append(
-                BeltPath.from_path(
-                    link.source, link.target, path_points, belt_kind=link.belt_kind
+                FlowPath.from_path(
+                    link.source, link.target, path_points, tier=link.tier
                 )
             )
 
-        return BeltNetwork(paths=paths)
+        return FlowNetwork(
+            paths=paths,
+            inserters=tuple(self.inserters),
+            junctions=tuple(self.junctions),
+        )
 
-    def render(self, belt_network: BeltNetwork) -> str:
+    def render(self, flow_network: FlowNetwork) -> str:
         paths = {
             f"{path.source}->{path.target}": list(path.full_path)
-            for path in belt_network.paths
+            for path in flow_network.paths
         }
-        return self.grid.render(self.links, paths, labs=self.labs)
+        return self.grid.render(self.links, paths, buildings=self.buildings)
