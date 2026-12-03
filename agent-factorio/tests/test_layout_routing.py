@@ -6,6 +6,7 @@ import pytest
 
 from runtime import (
     FlowJunction,
+    FlowNetwork,
     FlowPath,
     FlowSegment,
     Grid,

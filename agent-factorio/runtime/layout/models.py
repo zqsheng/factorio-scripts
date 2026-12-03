@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from ..models import FrozenModel
-from ..production.models import BeltTierSpec
+from ..production.models import BeltTierSpec, PlayerPreferences
 
 Point = tuple[int, int]
 
@@ -213,6 +213,15 @@ class Link(FrozenModel):
     target: Point
     name: str = ""
     tier: str = "yellow"
+
+
+class LayoutValidationResult(FrozenModel):
+    """Deterministic QA verdict for a generated layout (analytic level)."""
+
+    level: Literal["analytic"] = "analytic"
+    valid: bool
+    checks: dict[str, bool]
+    messages: tuple[str, ...] = ()
 
 
 class FlowNetwork(FrozenModel):

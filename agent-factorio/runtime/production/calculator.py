@@ -8,11 +8,13 @@ from .data import PrototypeData
 from .models import (
     FlowEdge,
     MachineSpec,
+    PlayerPreferences,
     ProductionLine,
     ProductionPlan,
     ProductionRequest,
     RecipeResolution,
     RecipeSpec,
+    TransportSizing,
     UnresolvedItem,
 )
 
@@ -234,6 +236,73 @@ class ProductionCalculator:
             assumptions=tuple(assumptions),
         )
 
+    def size_transport(
+        self,
+        plan: ProductionPlan,
+        preferences: PlayerPreferences | None = None,
+    ) -> tuple[TransportSizing, ...]:
+        """Quantify belts (lanes per tier) and inserter counts on demand.
+
+        Solved only when the caller needs it — the plan carries rates and
+        flows; the derived belt/inserter quantities are computed here.
+        """
+        preferences = preferences or PlayerPreferences()
+        tier_name = preferences.belt_tier
+        tier_spec = self._data.belt_tiers.get(tier_name)
+        if tier_spec is None:
+            raise ValueError(
+                f"belt tier {tier_name!r} is not in the exported game data"
+            )
+        lines_by_item = {line.item: line for line in plan.lines}
+        inserter_name = preferences.inserter
+        inserter_throughput = preferences.inserter_throughput_items_per_second
+
+        transport: list[TransportSizing] = []
+        for flow in plan.flows:
+            throughput = tier_spec.throughput_items_per_second
+            lanes = max(1, math.ceil(flow.rate_per_second / throughput - 1e-9))
+            alternatives = {
+                name: max(
+                    1,
+                    math.ceil(
+                        flow.rate_per_second
+                        / spec.throughput_items_per_second
+                        - 1e-9
+                    ),
+                )
+                for name, spec in sorted(self._data.belt_tiers.items())
+            }
+            inserter_count: int | None = None
+            inserters_per_machine: int | None = None
+            if (
+                inserter_name is not None
+                and inserter_throughput is not None
+                and flow.to_group.startswith("line:")
+            ):
+                line = lines_by_item[flow.to_group.removeprefix("line:")]
+                per_machine_rate = flow.rate_per_second / line.machine_count
+                inserters_per_machine = max(
+                    1,
+                    math.ceil(per_machine_rate / inserter_throughput - 1e-9),
+                )
+                inserter_count = inserters_per_machine * line.machine_count
+            transport.append(
+                TransportSizing(
+                    item=flow.item,
+                    rate_per_second=flow.rate_per_second,
+                    from_group=flow.from_group,
+                    to_group=flow.to_group,
+                    belt_tier=tier_name,
+                    belt_lanes=lanes,
+                    belt_utilization=flow.rate_per_second / throughput,
+                    belt_alternatives=alternatives,
+                    inserter_name=inserter_name,
+                    inserters_per_machine=inserters_per_machine,
+                    inserter_count=inserter_count,
+                )
+            )
+        return transport
+
     def _select_machine(
         self, recipe: RecipeSpec, request: ProductionRequest
     ) -> MachineSpec:
@@ -245,6 +314,15 @@ class ProductionCalculator:
                 raise ValueError(
                     f"machine {explicit!r} is not eligible for recipe "
                     f"{recipe.name!r} (category {recipe.category!r})"
+                )
+            return machine
+        preferred = request.preferences.machine
+        if preferred is not None:
+            machine = self._data.machines.get(preferred)
+            if machine is None or recipe.category not in machine.categories:
+                raise ValueError(
+                    f"preferred machine {preferred!r} cannot craft category "
+                    f"{recipe.category!r} required by recipe {recipe.name!r}"
                 )
             return machine
         if not eligible:

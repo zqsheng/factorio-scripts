@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from runtime import (
+    PlayerPreferences,
     ProductionCalculator,
     ProductionRequest,
     PrototypeData,
@@ -36,6 +37,12 @@ def fixture_payload() -> dict:
                 "crafting_speed": 0.5,
                 "energy_kw": 75.0,
                 "module_slots": 0,
+            },
+            "assembling-machine-2": {
+                "categories": ["crafting"],
+                "crafting_speed": 0.75,
+                "energy_kw": 150.0,
+                "module_slots": 3,
             },
         },
         "recipes": {
@@ -269,6 +276,8 @@ def test_explicit_machine_choice_and_rejection(data: PrototypeData) -> None:
             outputs={"iron-plate": 30.0},
             available_inputs={"iron-ore": 100.0},
             machine_choices={"iron-plate": "electric-furnace"},
+            # an explicit per-recipe choice wins over the global preference
+            preferences=PlayerPreferences(machine="stone-furnace"),
         )
     )
     assert plan.lines[0].machine == "electric-furnace"
@@ -292,6 +301,103 @@ def test_explicit_machine_choice_and_rejection(data: PrototypeData) -> None:
                 recipe_choices={"iron-plate": "iron-gear-wheel"},
             )
         )
+
+
+def test_player_machine_preference_applies_globally(
+    data: PrototypeData,
+) -> None:
+    plan = ProductionCalculator(data).solve(
+        ProductionRequest(
+            outputs={"plastic-bar": 4.0},
+            available_inputs={"coal": 100.0, "petroleum-gas": 100.0},
+            preferences=PlayerPreferences(machine="assembling-machine-2"),
+        )
+    )
+
+    assert plan.lines[0].machine == "assembling-machine-2"
+    # crafts = 4, exact = crafts * time / speed = 4 * 2.0 / 0.75
+    assert plan.lines[0].exact_machine_count == pytest.approx(4 * 2.0 / 0.75)
+
+
+def test_player_machine_preference_ineligible_is_rejected(
+    data: PrototypeData,
+) -> None:
+    with pytest.raises(ValueError, match="cannot craft category"):
+        ProductionCalculator(data).solve(
+            ProductionRequest(
+                outputs={"iron-plate": 5.0},
+                available_inputs={"iron-ore": 100.0},
+                preferences=PlayerPreferences(machine="assembling-machine-2"),
+            )
+        )
+
+
+def test_transport_sizing_quantifies_belt_lanes_and_alternatives(
+    data: PrototypeData,
+) -> None:
+    calculator = ProductionCalculator(data)
+    plan = calculator.solve(
+        ProductionRequest(
+            outputs={"iron-gear-wheel": 10.0},
+            available_inputs={"iron-ore": 100.0},
+        )
+    )
+    # sizing is on demand: the plan itself does not carry it
+    assert "transport" not in plan.model_dump()
+
+    sizing = {
+        (entry.from_group, entry.to_group): entry
+        for entry in calculator.size_transport(plan)
+    }
+    ore = sizing[("input:iron-ore", "line:iron-plate")]
+    assert ore.rate_per_second == pytest.approx(20.0)
+    assert ore.belt_tier == "yellow"
+    assert ore.belt_lanes == 2  # 20 items/s > one yellow belt (15)
+    assert ore.belt_utilization == pytest.approx(20 / 15)
+    assert ore.belt_alternatives == {"blue": 1, "red": 1, "yellow": 2}
+    assert ore.inserter_count is None  # no inserter declared in preferences
+
+    output = sizing[("line:iron-gear-wheel", "output:iron-gear-wheel")]
+    assert output.belt_lanes == 1  # 10 items/s fits one yellow belt
+
+
+def test_transport_sizing_sizes_inserters_per_machine(data: PrototypeData) -> None:
+    calculator = ProductionCalculator(data)
+    preferences = PlayerPreferences(
+        inserter="fast-inserter",
+        inserter_throughput_items_per_second=3.0,
+    )
+    plan = calculator.solve(
+        ProductionRequest(
+            outputs={"iron-gear-wheel": 10.0},
+            available_inputs={"iron-ore": 100.0},
+            preferences=preferences,
+        )
+    )
+
+    sizing = {
+        (entry.from_group, entry.to_group): entry
+        for entry in calculator.size_transport(plan, preferences)
+    }
+    gear_feed = sizing[("line:iron-plate", "line:iron-gear-wheel")]
+    # 20 items/s spread across 10 machines = 2 each; ceil(2 / 3) = 1 per machine
+    assert gear_feed.inserter_name == "fast-inserter"
+    assert gear_feed.inserters_per_machine == 1
+    assert gear_feed.inserter_count == 10
+
+
+def test_transport_unknown_belt_tier_is_rejected(data: PrototypeData) -> None:
+    calculator = ProductionCalculator(data)
+    plan = calculator.solve(
+        ProductionRequest(
+            outputs={"iron-plate": 5.0},
+            available_inputs={"iron-ore": 100.0},
+            preferences=PlayerPreferences(belt_tier="pink"),
+        )
+    )
+
+    with pytest.raises(ValueError, match="not in the exported game data"):
+        calculator.size_transport(plan, PlayerPreferences(belt_tier="pink"))
 
 
 def test_request_validates_rates_and_overlap() -> None:

@@ -56,6 +56,24 @@ class BeltTierSpec(FrozenModel):
         return self.speed * ITEMS_PER_BELT_TILE
 
 
+class PlayerPreferences(FrozenModel):
+    """玩家倾向:preferred entities shared by quantification and layout.
+
+    `machine` applies globally at quantification time — every recipe whose
+    category the machine can craft uses it, so machine counts are recomputed
+    for the preferred crafting speed — unless a per-recipe
+    `machine_choices` entry overrides it. `belt_tier` selects the belt used
+    for transport sizing; `inserter` + `inserter_throughput_items_per_second`
+    size the inserter count per machine (throughput is player-declared: the
+    runtime API does not expose a reliable inserter items/s).
+    """
+
+    machine: str | None = None
+    inserter: str | None = None
+    belt_tier: str = "yellow"
+    inserter_throughput_items_per_second: float | None = Field(default=None, gt=0)
+
+
 class RecipeSpec(FrozenModel):
     """One recipe exported from Factorio prototypes."""
 
@@ -101,11 +119,28 @@ class FlowEdge(FrozenModel):
     to_group: str
 
 
+class TransportSizing(FrozenModel):
+    """Belt/inserter quantities quantified from one rated flow edge."""
+
+    item: str
+    rate_per_second: float
+    from_group: str
+    to_group: str
+    belt_tier: str
+    belt_lanes: int
+    belt_utilization: float
+    belt_alternatives: dict[str, int]  # every exported tier -> lanes needed
+    inserter_name: str | None = None
+    inserters_per_machine: int | None = None
+    inserter_count: int | None = None
+
+
 class ProductionRequest(FrozenModel):
     outputs: dict[str, float]
     available_inputs: dict[str, float] = Field(default_factory=dict)
     recipe_choices: dict[str, str] = Field(default_factory=dict)
     machine_choices: dict[str, str] = Field(default_factory=dict)
+    preferences: PlayerPreferences = Field(default_factory=PlayerPreferences)
 
     @model_validator(mode="after")
     def validate_request(self) -> "ProductionRequest":

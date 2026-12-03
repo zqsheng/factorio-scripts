@@ -135,6 +135,7 @@ def plan_production(
     inputs: list[str] | None = None,
     prefer: list[str] | None = None,
     machine: list[str] | None = None,
+    include_transport: bool = False,
 ) -> dict[str, Any]:
     """Compute a Helmod-style production plan.
 
@@ -143,6 +144,8 @@ def plan_production(
         inputs: declared external supply as ITEM=RATE.
         prefer: explicit recipe choices as ITEM=RECIPE.
         machine: explicit machine choices as RECIPE=MACHINE.
+        include_transport: also solve belt lanes (per tier) and inserter
+            counts for every flow edge; only when the answer needs them.
     """
     try:
         data = _load_prototype_data()
@@ -152,11 +155,17 @@ def plan_production(
             recipe_choices=_parse_assignments(prefer or [], "prefer"),
             machine_choices=_parse_assignments(machine or [], "machine"),
         )
-        plan = ProductionCalculator(data).solve(request)
+        calculator = ProductionCalculator(data)
+        plan = calculator.solve(request)
     except ValueError as exc:
         return {"error": str(exc)}
     result = plan.model_dump(mode="json")
     result["valid"] = plan.valid
+    if include_transport:
+        result["transport"] = [
+            sizing.model_dump(mode="json")
+            for sizing in calculator.size_transport(plan, request.preferences)
+        ]
     return result
 
 
@@ -222,7 +231,7 @@ def plan_belt_layout(
                 _parse_point(source_part),
                 _parse_point(coordinates),
                 name=name.strip() if at else "",
-                tier=BeltKind(tier_name.strip()) if eq else BeltKind.YELLOW,
+                tier=tier_name.strip() if eq else "yellow",
             )
         network = optimizer.optimize()
     except (LayoutPlanningError, ValueError) as exc:
