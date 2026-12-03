@@ -7,7 +7,7 @@ from pathlib import Path
 
 from agent import plan_production, search_production_recipes
 
-from test_production_plan import fixture_payload
+from test_quantify_plan import fixture_payload
 
 
 def _write_game_data(tmp_path: Path, monkeypatch) -> Path:

@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from ..models import FrozenModel
-from ..production.models import BeltTierSpec, PlayerPreferences
+from ..quantify.models import BeltTierSpec, PlayerPreferences
 
 Point = tuple[int, int]
 

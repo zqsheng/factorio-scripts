@@ -13,7 +13,7 @@ from agent import (
     search_buildings,
 )
 
-from test_production_plan import fixture_payload
+from test_quantify_plan import fixture_payload
 
 
 @pytest.fixture(autouse=True)

@@ -66,7 +66,7 @@ FactorySpec (input, output, recipes, goal)
 
 ## 5. 速率层(Helmod 式量化)
 
-独立包 `runtime/production/`,本身就是可单独使用的生产计算器
+独立包 `runtime/quantify/`,本身就是可单独使用的生产计算器
 (回答"30 铁板/s 需要多少炉子"),layout 摆放层消费它的结果。
 
 ### 5.1 数据来源(方案 A:桥接 mod 导出原型)

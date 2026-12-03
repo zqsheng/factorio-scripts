@@ -14,7 +14,7 @@ from .circuit import (
     CircuitUnitRequest,
     build_default_circuit_catalog,
 )
-from .production import (
+from .quantify import (
     ProductionCalculator,
     ProductionRequest,
     PrototypeData,

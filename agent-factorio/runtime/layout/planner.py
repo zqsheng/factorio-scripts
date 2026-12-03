@@ -13,8 +13,8 @@ from typing import Literal
 from pydantic import Field
 
 from ..models import FrozenModel
-from ..production.data import PrototypeData
-from ..production.models import ProductionPlan
+from ..quantify.data import PrototypeData
+from ..quantify.models import ProductionPlan
 from .grid import Grid, Point, a_star
 from .models import (
     Building,

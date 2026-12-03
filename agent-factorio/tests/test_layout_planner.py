@@ -16,7 +16,7 @@ from runtime import (
     ProductionRequest,
 )
 
-from test_production_plan import fixture_payload
+from test_quantify_plan import fixture_payload
 
 
 @pytest.fixture

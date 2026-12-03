@@ -266,7 +266,7 @@ ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch.sh
 - `runtime/layout/`: Belt-routing engine (A* with turn penalties, surface and
   underground segments, generic building footprints) ported from
   `layout-optimizer/`.
-- `runtime/production/`: Helmod-style production quantification — rates to
+- `runtime/quantify/`: Helmod-style production quantification — rates to
   machine counts, rated netlist flows, and honest unresolved reporting.
 - `factorio-mod/`: Read-only Factorio bridge mod and isolated mod list.
 - `tests/`: Main-loop and bridge contract tests.
