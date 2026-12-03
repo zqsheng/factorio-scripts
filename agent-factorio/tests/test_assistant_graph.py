@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.memory import MemorySaver
 
 from agent import build_assistant_graph, generate_circuit_blueprint, route_request
 
@@ -21,6 +22,8 @@ class ToolCapableFakeModel(FakeMessagesListChatModel):
     [
         ("Create a 120 tick circuit timer", "circuit"),
         ("生成一个炼油厂蓝图", "blueprint"),
+        ("30 铁板每秒需要多少炉子", "quantify"),
+        ("How many furnaces for 30 plates per second", "quantify"),
         ("优化传送带布局", "layout"),
         ("我周围有什么，背包里有什么", "general"),
         ("Explain Lua event handlers", "general"),
@@ -42,7 +45,11 @@ def test_graph_invokes_selected_specialist() -> None:
         "blueprint": [],
         "circuit": [],
     }
-    graph = build_assistant_graph(model=model, tools_by_domain=no_tools)
+    graph = build_assistant_graph(
+        model=model,
+        tools_by_domain=no_tools,
+        checkpointer=MemorySaver(),
+    )
 
     result = graph.invoke(
         {"messages": [HumanMessage(content="Design a circuit timer")]},
@@ -87,6 +94,7 @@ def test_graph_executes_tool_and_returns_to_specialist() -> None:
             "blueprint": [],
             "circuit": [generate_circuit_blueprint],
         },
+        checkpointer=MemorySaver(),
     )
 
     result = graph.invoke(

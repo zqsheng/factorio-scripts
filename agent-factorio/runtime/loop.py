@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, RetryPolicy, interrupt
 
+from .checkpointing import create_sqlite_checkpointer
 from .context import GameContext
 from .contracts import GameBridge, GoalEvaluator, Planner, SkillRegistry
 from .models import (
@@ -38,7 +38,7 @@ class AgentLoop:
         self.planner = planner
         self.goal_evaluator = goal_evaluator
         self.skills = skills
-        self.checkpointer = checkpointer or MemorySaver()
+        self.checkpointer = checkpointer or create_sqlite_checkpointer()
         self.graph = self._build_graph()
 
     def run(

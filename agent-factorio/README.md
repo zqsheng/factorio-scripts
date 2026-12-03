@@ -24,6 +24,8 @@ filesystem notifications. There is no periodic world scan, server, port, or pass
   path, setup, command, and verification.
 - [Optimization design](docs/optimization.md): layout objectives, circuit synthesis,
   solver pipeline, outputs, and acceptance criteria.
+- [Factory layout planner](docs/factory-layout.md): goal ladder, input contract,
+  four-layer pipeline, and the Helmod-style production quantification design.
 - [Circuit subagent](docs/circuit-subagent.md): standard circuit units, typed IR,
   tick simulation, behavioral validation, and the blueprint boundary.
 - [Circuit composition](docs/circuit-composition.md): versioned unit variants,
@@ -111,15 +113,26 @@ PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
   generate-circuit-blueprint timer --duration-ticks 180
 ```
 
+Compute a production plan from the mod's exported prototype data:
+
+```zsh
+PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
+  plan-production --output iron-plate=30 --input iron-ore=60
+```
+
+The bridge mod writes `game-data.json` (machines and recipes) on init and on
+`/agent-export-context`; set `FACTORIO_GAME_DATA` to override the path.
+
 ## Knowledge Assistant
 
 The knowledge assistant uses the same framework stack as the game runtime:
 LangChain supplies messages, chat-model adapters, and tools; LangGraph owns
 routing, tool loops, checkpoints, and resumable state. Google ADK is not used.
 
-One graph routes requests to `general`, `layout`, `blueprint`, or `circuit`
-specialist nodes. These nodes share one configured chat model. Circuit generation
-is an allowlisted deterministic tool backed by `CircuitSubagent`, not a second
+One graph routes requests to `general`, `layout`, `blueprint`, `circuit`, or
+`quantify` specialist nodes. These nodes share one configured chat model.
+Circuit generation and production quantification are allowlisted deterministic
+tools backed by `CircuitSubagent` and `ProductionCalculator` — not a second
 agent framework.
 
 ```text
@@ -202,6 +215,25 @@ Interactive terminal mode:
 ./agent-factorio/launch.sh
 ```
 
+Resume a previous conversation by reusing its session id:
+
+```zsh
+./agent-factorio/launch.sh --session-id my-session
+```
+
+Replies render as markdown in the terminal (headings, lists, and
+syntax-highlighted code via `rich`). Piping the client elsewhere prints
+plain text instead.
+
+## Session Persistence (SQLite)
+
+Both LangGraph runtimes checkpoint sessions into `agent-factorio/data/sessions.db`,
+created on first run and excluded from git. Passing `--session-id` resumes that
+conversation's message history; omitting it starts a new `uuid4` session. Set
+`FACTORIO_CHECKPOINT_DB` to override the database path. The database stores
+conversation and plan state only — game facts are always re-observed through the
+read-only bridge after a resume, so restored context is never treated as current.
+
 ## Knowledge Assistant Search Provider
 
 Tavily search is enabled by default and works with the DeepSeek agent:
@@ -224,11 +256,16 @@ ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch.sh
 - `instruction.md`: Shared behavior and evidence rules.
 - `launch.sh`: Validates configuration and starts the terminal client.
 - `runtime/`: Checkpointed context-aware agent loop and contracts.
+- `runtime/checkpointing.py`: Shared SQLite LangGraph checkpoint factory (`FACTORIO_CHECKPOINT_DB` override).
 - `runtime/context.py`: Sources, freshness, unknowns, environment observations,
   and task-scoped `GameContext` construction.
 - `runtime/perception.py`: Read-only environment, entity, and local-summary skills.
 - `runtime/circuit/`: Versioned unit catalog, primitive and compound IR,
   deterministic flattening, tick simulator, and Factorio blueprint compiler.
+- `runtime/layout/`: Belt-routing engine (A* with turn penalties, surface and
+  underground segments, lab footprints) ported from `layout-optimizer/`.
+- `runtime/production/`: Helmod-style production quantification — rates to
+  machine counts, rated netlist flows, and honest unresolved reporting.
 - `factorio-mod/`: Read-only Factorio bridge mod and isolated mod list.
 - `tests/`: Main-loop and bridge contract tests.
 - `docs/design.md`: Context-aware design assistant system design.

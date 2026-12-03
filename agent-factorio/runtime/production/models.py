@@ -1,0 +1,117 @@
+"""Typed models for the Helmod-style production quantification module."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from ..models import FrozenModel
+
+
+class MachineSpec(FrozenModel):
+    """One crafting machine exported from Factorio prototypes."""
+
+    name: str
+    categories: tuple[str, ...] = ()
+    crafting_speed: float = Field(gt=0)
+    energy_kw: float = Field(ge=0)
+    module_slots: int = Field(default=0, ge=0)
+
+
+class RecipeSpec(FrozenModel):
+    """One recipe exported from Factorio prototypes."""
+
+    name: str
+    category: str = "crafting"
+    time_seconds: float = Field(gt=0)
+    ingredients: dict[str, float]
+    products: dict[str, float]
+    hidden: bool = False
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> "RecipeSpec":
+        if not self.ingredients:
+            raise ValueError("recipe ingredients cannot be empty")
+        if not self.products:
+            raise ValueError("recipe products cannot be empty")
+        return self
+
+
+class RecipeResolution(FrozenModel):
+    """Recorded recipe choice when several recipes produce the same item."""
+
+    item: str
+    recipe: str
+    reason: Literal["explicit", "default"]
+    alternatives: tuple[str, ...] = ()
+
+
+class UnresolvedItem(FrozenModel):
+    """An honestly reported gap: never invented away."""
+
+    item: str
+    reason: Literal["no_recipe", "cycle", "blocked", "supply_shortfall"]
+    detail: str
+
+
+class FlowEdge(FrozenModel):
+    """One rated material flow between planner groups."""
+
+    item: str
+    rate_per_second: float
+    from_group: str  # machine group | boundary port | bus
+    to_group: str
+
+
+class ProductionRequest(FrozenModel):
+    outputs: dict[str, float]
+    available_inputs: dict[str, float] = Field(default_factory=dict)
+    recipe_choices: dict[str, str] = Field(default_factory=dict)
+    machine_choices: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_request(self) -> "ProductionRequest":
+        for item, rate in self.outputs.items():
+            if rate <= 0:
+                raise ValueError(f"output rate must be positive: {item}")
+        for item, rate in self.available_inputs.items():
+            if rate < 0:
+                raise ValueError(f"input rate cannot be negative: {item}")
+        overlap = sorted(set(self.outputs) & set(self.available_inputs))
+        if overlap:
+            raise ValueError(
+                f"items declared as both output and external input: {overlap}"
+            )
+        return self
+
+
+class ProductionLine(FrozenModel):
+    """One recipe line: machine, counts, and rated in/out flows."""
+
+    item: str
+    recipe: str
+    machine: str
+    machine_count: int
+    exact_machine_count: float
+    target_rate: float
+    inputs: dict[str, float]
+    outputs: dict[str, float]
+    resolution: RecipeResolution | None = None
+
+
+class ProductionPlan(FrozenModel):
+    lines: tuple[ProductionLine, ...] = ()
+    flows: tuple[FlowEdge, ...] = ()
+    raw_inputs: dict[str, float] = Field(default_factory=dict)
+    net_outputs: dict[str, float] = Field(default_factory=dict)
+    total_energy_kw: float = 0.0
+    unresolved: tuple[UnresolvedItem, ...] = ()
+    outputs_status: dict[str, str] = Field(default_factory=dict)
+    assumptions: tuple[str, ...] = ()
+
+    @property
+    def valid(self) -> bool:
+        return not self.unresolved and all(
+            status == "guaranteed" for status in self.outputs_status.values()
+        )

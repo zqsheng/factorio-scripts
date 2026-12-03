@@ -75,6 +75,16 @@ def default_environment_state_path() -> Path:
     )
 
 
+def default_game_data_path() -> Path:
+    """Return the conventional exported Factorio prototype-data path."""
+    override = os.environ.get("FACTORIO_GAME_DATA")
+    if override:
+        return Path(override).expanduser()
+    return _factorio_user_data_dir() / (
+        "script-output/agent-factorio/game-data.json"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class SinglePlayerBridgeConfig:
     """Snapshot locations and optional wall-clock freshness limit."""

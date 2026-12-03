@@ -2,6 +2,7 @@
 
 from .contracts import GameBridge, GoalEvaluator, Planner, Skill, SkillRegistry
 from .bridge import FactorioBridgeError
+from .checkpointing import checkpoint_db_path, create_sqlite_checkpointer
 from .context import (
     CircuitEnvironmentSnapshot,
     CircuitNetworkSnapshot,
@@ -26,6 +27,31 @@ from .context import (
     UnknownReason,
 )
 from .fake_bridge import FakeFactorioBridge
+from .layout import (
+    BELT_COST,
+    BELT_SPEED,
+    UNDERGROUND_COST_PER_UNIT,
+    UNDERGROUND_MAX_DISTANCE,
+    UNDERGROUND_SPEED,
+    BeltKind,
+    BeltNetwork,
+    BeltPath,
+    BeltSegment,
+    Grid,
+    Lab,
+    LabCluster,
+    LabKind,
+    LabProperties,
+    LayoutOptimizer,
+    LayoutPlanningError,
+    Link,
+    UndergroundBelt,
+    UndergroundBeltKind,
+    UndergroundBeltNetwork,
+    UndergroundBeltPath,
+    a_star,
+    manhattan,
+)
 from .perception import (
     AnalyzeCircuitNetworkSkill,
     DescribeLocalFactorySkill,
@@ -51,10 +77,23 @@ from .models import (
     TimeCoordinate,
     WorldObservation,
 )
+from .production import (
+    FlowEdge,
+    MachineSpec,
+    ProductionCalculator,
+    ProductionLine,
+    ProductionPlan,
+    ProductionRequest,
+    PrototypeData,
+    RecipeResolution,
+    RecipeSpec,
+    UnresolvedItem,
+)
 from .single_player_bridge import (
     SinglePlayerBridgeConfig,
     SinglePlayerEventBridge,
     default_environment_state_path,
+    default_game_data_path,
     default_player_state_path,
 )
 from .circuit import (
@@ -84,7 +123,13 @@ __all__ = [
     "AgentLoop",
     "AgentState",
     "AnalyzeCircuitNetworkSkill",
+    "BELT_COST",
+    "BELT_SPEED",
     "BridgeErrorDetail",
+    "BeltKind",
+    "BeltNetwork",
+    "BeltPath",
+    "BeltSegment",
     "CircuitBlueprintArtifact",
     "CircuitBlueprintCompiler",
     "CircuitCompositionCompiler",
@@ -110,6 +155,32 @@ __all__ = [
     "CircuitWireConnection",
     "CircuitWireEndpoint",
     "ContextSource",
+    "Grid",
+    "Lab",
+    "LabCluster",
+    "LabKind",
+    "LabProperties",
+    "LayoutOptimizer",
+    "LayoutPlanningError",
+    "Link",
+    "ProductionCalculator",
+    "ProductionLine",
+    "ProductionPlan",
+    "ProductionRequest",
+    "PrototypeData",
+    "RecipeResolution",
+    "RecipeSpec",
+    "UndergroundBelt",
+    "UndergroundBeltKind",
+    "UndergroundBeltNetwork",
+    "UndergroundBeltPath",
+    "UNDERGROUND_COST_PER_UNIT",
+    "UNDERGROUND_MAX_DISTANCE",
+    "UNDERGROUND_SPEED",
+    "a_star",
+    "manhattan",
+    "checkpoint_db_path",
+    "create_sqlite_checkpointer",
     "DescribeLocalFactorySkill",
     "EntitySnapshot",
     "EnvironmentScope",
@@ -152,6 +223,7 @@ __all__ = [
     "UnknownFact",
     "UnknownReason",
     "default_environment_state_path",
+    "default_game_data_path",
     "default_player_state_path",
     "build_default_circuit_catalog",
 ]

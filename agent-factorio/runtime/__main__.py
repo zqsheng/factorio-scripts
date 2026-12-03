@@ -14,7 +14,16 @@ from .circuit import (
     CircuitUnitRequest,
     build_default_circuit_catalog,
 )
-from .single_player_bridge import SinglePlayerBridgeConfig, SinglePlayerEventBridge
+from .production import (
+    ProductionCalculator,
+    ProductionRequest,
+    PrototypeData,
+)
+from .single_player_bridge import (
+    SinglePlayerBridgeConfig,
+    SinglePlayerEventBridge,
+    default_game_data_path,
+)
 
 
 def add_state_paths(parser: argparse.ArgumentParser) -> None:
@@ -185,7 +194,64 @@ def build_parser() -> argparse.ArgumentParser:
         default="string",
         help="print only the import string or the full blueprint artifact",
     )
+    production = subcommands.add_parser(
+        "plan-production",
+        help="compute a Helmod-style production plan from exported game data",
+    )
+    production.add_argument(
+        "--game-data",
+        type=Path,
+        help="override the exported game prototype data path",
+    )
+    production.add_argument(
+        "--output",
+        action="append",
+        required=True,
+        metavar="ITEM=RATE",
+        help="required output rate in items per second (repeatable)",
+    )
+    production.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        metavar="ITEM=RATE",
+        help="declared external supply rate (repeatable)",
+    )
+    production.add_argument(
+        "--prefer",
+        action="append",
+        default=[],
+        metavar="ITEM=RECIPE",
+        help="explicit recipe choice for an item (repeatable)",
+    )
+    production.add_argument(
+        "--machine",
+        action="append",
+        default=[],
+        metavar="RECIPE=MACHINE",
+        help="explicit machine choice for a recipe (repeatable)",
+    )
     return parser
+
+
+def _parse_rate_pairs(pairs: list[str]) -> dict[str, float]:
+    result: dict[str, float] = {}
+    for pair in pairs:
+        item, separator, raw_rate = pair.partition("=")
+        if not separator:
+            raise ValueError(f"expected ITEM=RATE, got {pair!r}")
+        result[item] = float(raw_rate)
+    return result
+
+
+def _parse_name_pairs(pairs: list[str]) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for pair in pairs:
+        key, separator, value = pair.partition("=")
+        if not separator:
+            raise ValueError(f"expected KEY=VALUE, got {pair!r}")
+        result[key] = value
+    return result
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -225,6 +291,24 @@ def main(arguments: list[str] | None = None) -> int:
         else:
             print(artifact.blueprint_string)
         return 0
+
+    if options.command == "plan-production":
+        try:
+            data = PrototypeData.load(
+                options.game_data or default_game_data_path()
+            )
+            request = ProductionRequest(
+                outputs=_parse_rate_pairs(options.output),
+                available_inputs=_parse_rate_pairs(options.input),
+                recipe_choices=_parse_name_pairs(options.prefer),
+                machine_choices=_parse_name_pairs(options.machine),
+            )
+            plan = ProductionCalculator(data).solve(request)
+        except ValueError as exc:
+            print(f"production planning failed: {exc}", file=sys.stderr)
+            return 1
+        print(plan.model_dump_json(indent=2))
+        return 0 if plan.valid else 2
 
     bridge_commands = {
         "player-coordinates",

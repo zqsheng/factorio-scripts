@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from langgraph.checkpoint.memory import MemorySaver
+
 from runtime import (
     AgentLoop,
     Goal,
@@ -165,6 +167,7 @@ def make_loop(bridge, planner, *skills) -> AgentLoop:
         planner=planner,
         goal_evaluator=FactGoalEvaluator(),
         skills=SkillRegistry(list(skills)),
+        checkpointer=MemorySaver(),
     )
 
 

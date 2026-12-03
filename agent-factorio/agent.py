@@ -10,7 +10,6 @@ from typing import Any, Literal
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, tool
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
@@ -22,11 +21,16 @@ from runtime import (
     CircuitSubagent,
     CircuitUnitRequest,
     FactorioBridgeError,
+    ProductionCalculator,
+    ProductionRequest,
+    PrototypeData,
     SinglePlayerEventBridge,
     build_default_circuit_catalog,
+    create_sqlite_checkpointer,
+    default_game_data_path,
 )
 
-Domain = Literal["general", "layout", "blueprint", "circuit"]
+Domain = Literal["general", "layout", "blueprint", "circuit", "quantify"]
 
 
 class AssistantState(MessagesState):
@@ -47,6 +51,108 @@ compound units such as delayed latches. State the resolved variant, signal names
 reset priority, latency, tick behavior, and assumptions. Treat the tool's validated
 blueprint as evidence; do not invent an in-game validation.
 """.strip()
+
+QUANTIFY_SPECIALIST_INSTRUCTION = """
+You are the Factorio production quantification specialist (Helmod-style).
+Translate throughput questions into deterministic plan_production calls; the
+tool result is authoritative and must not be overridden by estimation. Resolve
+item and recipe names with search_production_recipes first — never invent
+prototype names. Report machine counts (exact and ceiling), per-line rates,
+power draw, and raw input demands from the plan. Report unresolved items
+(missing recipes, recipe cycles, supply shortfalls) as unresolved — do not
+fill gaps with guesses. All rates are items per second. If the tools report
+missing game data, tell the user to export it from the bridge mod
+(/agent-export-context) or set FACTORIO_GAME_DATA.
+""".strip()
+
+
+def _load_prototype_data() -> PrototypeData:
+    return PrototypeData.load(default_game_data_path())
+
+
+def _parse_assignments(pairs: list[str], label: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for pair in pairs:
+        key, separator, value = pair.partition("=")
+        if not separator or not key or not value:
+            raise ValueError(f"expected {label} as KEY=VALUE, got {pair!r}")
+        result[key.strip()] = value.strip()
+    return result
+
+
+def _parse_rate_assignments(pairs: list[str], label: str) -> dict[str, float]:
+    parsed = _parse_assignments(pairs, label)
+    rates: dict[str, float] = {}
+    for key, value in parsed.items():
+        try:
+            rates[key] = float(value)
+        except ValueError as exc:
+            raise ValueError(f"{label} rate for {key!r} must be a number") from exc
+    return rates
+
+
+@tool("search_production_recipes")
+def search_production_recipes(query: str) -> dict[str, Any]:
+    """Find exported recipes, products, and ingredients by name substring."""
+    try:
+        data = _load_prototype_data()
+    except ValueError as exc:
+        return {"error": str(exc)}
+    needle = query.strip().lower()
+    if not needle:
+        return {"error": "query cannot be empty"}
+    matches = []
+    for name in sorted(data.recipes):
+        recipe = data.recipes[name]
+        haystacks = [name, *recipe.products, *recipe.ingredients]
+        if any(needle in entry.lower() for entry in haystacks):
+            matches.append(
+                {
+                    "recipe": name,
+                    "category": recipe.category,
+                    "products": recipe.products,
+                    "ingredients": recipe.ingredients,
+                }
+            )
+        if len(matches) >= 20:
+            break
+    if not matches:
+        return {
+            "error": f"no exported recipe matches {query!r}",
+            "hint": "recipes come from the bridge mod export (game-data.json)",
+        }
+    return {"query": query, "matches": matches}
+
+
+@tool("plan_production")
+def plan_production(
+    outputs: list[str],
+    inputs: list[str] | None = None,
+    prefer: list[str] | None = None,
+    machine: list[str] | None = None,
+) -> dict[str, Any]:
+    """Compute a Helmod-style production plan.
+
+    Args:
+        outputs: required rates as ITEM=RATE, e.g. ["iron-plate=30"].
+        inputs: declared external supply as ITEM=RATE.
+        prefer: explicit recipe choices as ITEM=RECIPE.
+        machine: explicit machine choices as RECIPE=MACHINE.
+    """
+    try:
+        data = _load_prototype_data()
+        request = ProductionRequest(
+            outputs=_parse_rate_assignments(outputs, "output"),
+            available_inputs=_parse_rate_assignments(inputs or [], "input"),
+            recipe_choices=_parse_assignments(prefer or [], "prefer"),
+            machine_choices=_parse_assignments(machine or [], "machine"),
+        )
+        plan = ProductionCalculator(data).solve(request)
+    except ValueError as exc:
+        return {"error": str(exc)}
+    result = plan.model_dump(mode="json")
+    result["valid"] = plan.valid
+    return result
 
 
 @tool("search_factorio_docs")
@@ -208,6 +314,25 @@ def route_request(state: AssistantState) -> dict[str, Domain]:
         ),
         ("blueprint", ("blueprint", "蓝图")),
         (
+            "quantify",
+            (
+                "量化",
+                "产能",
+                "产率",
+                "需要多少",
+                "多少个",
+                "耗电",
+                "功率",
+                "每秒",
+                "production rate",
+                "production plan",
+                "how many",
+                "machine count",
+                "items per second",
+                "power consumption",
+            ),
+        ),
+        (
             "layout",
             (
                 "layout",
@@ -263,6 +388,7 @@ def build_default_tools() -> dict[Domain, list[BaseTool]]:
         inspect_nearby_entity,
         observe_circuit_network,
     ]
+    production_tools = [search_production_recipes, plan_production]
     return {
         "general": [*perception_tools, *search_tools],
         "layout": [*perception_tools, *search_tools],
@@ -278,6 +404,7 @@ def build_default_tools() -> dict[Domain, list[BaseTool]]:
             *perception_tools,
             *search_tools,
         ],
+        "quantify": [*production_tools, *search_tools],
     }
 
 
@@ -297,6 +424,7 @@ def build_assistant_graph(
         "layout": LAYOUT_OPTIMIZER_INSTRUCTION,
         "blueprint": BLUEPRINT_SPECIALIST_INSTRUCTION,
         "circuit": CIRCUIT_SPECIALIST_INSTRUCTION,
+        "quantify": QUANTIFY_SPECIALIST_INSTRUCTION,
     }
 
     workflow = StateGraph(AssistantState)
@@ -332,6 +460,6 @@ def build_assistant_graph(
             workflow.add_edge(domain, END)
 
     return workflow.compile(
-        checkpointer=checkpointer or MemorySaver(),
+        checkpointer=checkpointer or create_sqlite_checkpointer(),
         name="factorio_knowledge_assistant",
     )

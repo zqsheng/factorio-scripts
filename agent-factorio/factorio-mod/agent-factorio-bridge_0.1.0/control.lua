@@ -1,6 +1,7 @@
 local PROTOCOL_VERSION = "1"
 local PLAYER_STATE_PATH = "agent-factorio/player-spacetime.json"
 local ENVIRONMENT_STATE_PATH = "agent-factorio/player-environment.json"
+local GAME_DATA_PATH = "agent-factorio/game-data.json"
 local ENVIRONMENT_RADIUS = 32
 local ENTITY_LIMIT = 256
 local RESOURCE_LIMIT = 256
@@ -439,6 +440,58 @@ local function observe_environment(identifier, revision)
   }
 end
 
+local function collect_game_data()
+  -- Read-only export of crafting machines and recipes. recipe.energy is the
+  -- prototype crafting time; verify the unit convention against the live game
+  -- during integration (iron-plate should be 3.2s).
+  local machines = {}
+  for name, entity in pairs(game.entity_prototypes) do
+    if entity.crafting_categories ~= nil and entity.crafting_speed ~= nil and entity.type ~= "player" then
+      machines[name] = {
+        categories = entity.crafting_categories,
+        crafting_speed = entity.crafting_speed,
+        energy_kw = (entity.energy_usage or 0) / 1000,
+        module_slots = entity.module_inventory_size or 0
+      }
+    end
+  end
+
+  local recipes = {}
+  for name, recipe in pairs(game.recipe_prototypes) do
+    local ingredients = {}
+    for _, ingredient in ipairs(recipe.ingredients) do
+      ingredients[ingredient.name] = ingredient.amount
+    end
+    local products = {}
+    for _, product in ipairs(recipe.products) do
+      products[product.name] = (product.amount or 0) * (product.probability or 1)
+    end
+    recipes[name] = {
+      category = recipe.category or "crafting",
+      time_seconds = recipe.energy,
+      ingredients = ingredients,
+      products = products,
+      hidden = recipe.hidden or false
+    }
+  end
+
+  return {
+    protocol_version = PROTOCOL_VERSION,
+    exported_at_tick = game.tick,
+    base_version = (game.active_mods and game.active_mods["base"]) or nil,
+    machines = machines,
+    recipes = recipes
+  }
+end
+
+local function write_game_data()
+  helpers.write_file(GAME_DATA_PATH, helpers.table_to_json(collect_game_data()), false)
+end
+
+script.on_init(function()
+  write_game_data()
+end)
+
 local function ensure_storage()
   storage.agent_factorio_last_environment_positions =
     storage.agent_factorio_last_environment_positions or {}
@@ -595,6 +648,7 @@ script.on_event({
 }, schedule_nearby_world_event)
 
 script.on_event("agent-factorio-export-context", function(event)
+  write_game_data()
   if write_all_player_state(event.player_index) then
     game.get_player(event.player_index).print(
       "Agent Factorio: context exported at tick " .. game.tick .. "."

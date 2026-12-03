@@ -5,9 +5,12 @@ from __future__ import annotations
 import argparse
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, HumanMessage
-
 from agent import build_assistant_graph
+from langchain_core.messages import AIMessage, HumanMessage
+from rich.console import Console
+from rich.markdown import Markdown
+
+console = Console()
 
 
 def _content_text(message: AIMessage) -> str:
@@ -46,7 +49,9 @@ def main(arguments: list[str] | None = None) -> int:
             for message in reversed(result["messages"])
             if isinstance(message, AIMessage)
         )
-        print(f"\nAgent> {_content_text(response)}")
+        console.print()
+        console.print("[bold cyan]Agent>[/bold cyan]")
+        console.print(Markdown(_content_text(response)))
 
 
 if __name__ == "__main__":
