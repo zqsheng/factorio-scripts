@@ -23,7 +23,7 @@ def solve_group_anchors(
     area_weight: float = 0.05,
     max_time_in_seconds: float = 10.0,
 ) -> dict[str, Point]:
-    """Place non-overlapping group boxes minimizing Σ r(e)·dist(e) + α·area.
+    """Place non-overlapping group boxes minimizing Σ r(e)·dist(e) + α·(width + height).
 
     Groups: (group_id, box_width, box_height); anchors are top-left corners.
     Flows: (from_group, to_group, rate) — cost is rate × center distance.
@@ -39,6 +39,10 @@ def solve_group_anchors(
         raise ValueError(
             "cp-sat backend requires ortools: pip install ortools"
         ) from exc
+
+    for group_id, box_width, box_height in groups:
+        if box_width <= 0 or box_height <= 0 or box_width > width - 2 * margin or box_height > height - 2:
+            raise ValueError(f"group {group_id!r} does not fit within the canvas")
 
     model = cp_model.CpModel()
     xs: dict[str, object] = {}
@@ -98,10 +102,7 @@ def solve_group_anchors(
     span_y = model.NewIntVar(0, height, "span_y")
     model.Add(span_x == max_x - min_x)
     model.Add(span_y == max_y - min_y)
-    area = model.NewIntVar(0, width * height, "area")
-    model.AddMultiplicationEquality(area, [span_x, span_y])
-
-    model.Minimize(sum(cost_terms) + area_weight * area)
+    model.Minimize(sum(cost_terms) + area_weight * (span_x + span_y))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = max_time_in_seconds

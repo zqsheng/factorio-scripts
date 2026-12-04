@@ -431,9 +431,10 @@ A = \Big(\max_g(x_g{+}W_g) - \min_g x_g\Big)
 \cdot \Big(\max_g(y_g{+}H_g) - \min_g y_g\Big)
 $$
 
-Model class: **MILP** — all constraints linear; disjunctions and absolute
-values are linearized with the binaries/auxiliary variables above. CP-SAT
-solves this formulation natively (no nonlinear features required).
+The area product above is nonlinear, so this is not a MILP as written. The
+current CP-SAT backend instead uses the linear proxy `span_x + span_y` for
+compactness. Placement is only a candidate: routing and verification can still
+reject it, and the current implementation does not retry failed candidates.
 
 **Instantiation on this example** (stone variant, q = 24 per row, yellow tier):
 

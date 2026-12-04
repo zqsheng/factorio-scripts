@@ -224,3 +224,21 @@ def test_planner_records_inserter_preference(data: PrototypeData, gear_plan) -> 
     ).generate(gear_plan)
 
     assert any("fast-inserter" in text for text in proposal.candidates[0].assumptions)
+
+
+def test_cp_sat_rejects_group_larger_than_canvas() -> None:
+    from runtime.layout.cpsat import solve_group_anchors
+
+    with pytest.raises(ValueError, match="does not fit"):
+        solve_group_anchors(
+            [("oversized", 10, 2)], [], input_edges=[], output_edges=[],
+            width=10, height=10,
+        )
+
+
+def test_project_game_data_loads() -> None:
+    from runtime.single_player_bridge import default_game_data_path
+
+    exported = PrototypeData.load(default_game_data_path())
+    assert "assembling-machine-1" in exported.machines
+    assert "iron-plate" in exported.recipes

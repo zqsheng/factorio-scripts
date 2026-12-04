@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-
 from runtime.__main__ import main
 from runtime.circuit import (
     CircuitBlueprintCompiler,
@@ -63,7 +62,9 @@ def test_sr_blueprint_preserves_dnf_condition_precedence() -> None:
         CircuitUnitRequest(unit_kind=CircuitUnitKind.SR_FLIP_FLOP)
     )
     entities = artifact.blueprint_json["blueprint"]["entities"]
-    decider = next(entity for entity in entities if entity["name"] == "decider-combinator")
+    decider = next(
+        entity for entity in entities if entity["name"] == "decider-combinator"
+    )
     conditions = decider["control_behavior"]["decider_conditions"]["conditions"]
 
     assert [condition.get("compare_type") for condition in conditions] == [
@@ -94,7 +95,9 @@ def test_blueprint_codec_rejects_invalid_data() -> None:
         decode_blueprint("1invalid")
 
 
-def test_generate_blueprint_cli_prints_import_string(capsys: pytest.CaptureFixture[str]) -> None:
+def test_generate_blueprint_cli_prints_import_string(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     exit_code = main(
         [
             "generate-circuit-blueprint",

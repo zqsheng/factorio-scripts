@@ -32,14 +32,19 @@ class PrototypeData(FrozenModel):
             belt_tiers_section, Mapping
         ):
             raise ValueError("game data buildings/belt_tiers must be JSON objects")
-        machines = {
-            name: MachineSpec.model_validate({**spec, "name": name})
-            for name, spec in machines_section.items()
-        }
-        recipes = {
-            name: RecipeSpec.model_validate({**spec, "name": name})
-            for name, spec in recipes_section.items()
-        }
+        machines = {}
+        for name, spec in machines_section.items():
+            machine = {**spec, "name": name}
+            if isinstance(machine.get("categories"), Mapping):
+                machine["categories"] = sorted(machine["categories"])
+            machines[name] = MachineSpec.model_validate(machine)
+        recipes = {}
+        for name, spec in recipes_section.items():
+            recipe = {**spec, "name": name}
+            for key in ("ingredients", "products"):
+                if recipe.get(key) == []:
+                    recipe[key] = {}
+            recipes[name] = RecipeSpec.model_validate(recipe)
         buildings = {
             name: BuildingSpec.model_validate({**spec, "name": name})
             for name, spec in buildings_section.items()

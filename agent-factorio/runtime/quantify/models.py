@@ -84,14 +84,6 @@ class RecipeSpec(FrozenModel):
     products: dict[str, float]
     hidden: bool = False
 
-    @model_validator(mode="after")
-    def validate_non_empty(self) -> "RecipeSpec":
-        if not self.ingredients:
-            raise ValueError("recipe ingredients cannot be empty")
-        if not self.products:
-            raise ValueError("recipe products cannot be empty")
-        return self
-
 
 class RecipeResolution(FrozenModel):
     """Recorded recipe choice when several recipes produce the same item."""
