@@ -1,4 +1,4 @@
-# CLAUDE.md — Agent Factorio
+# AGENTS.md — Agent Factorio
 
 Single-player Factorio design assistant: quantifies production chains and
 generates/verifies factory layouts. Deterministic tools are authoritative;
@@ -38,7 +38,7 @@ facts or overrides failed validation.
 
 ## Conventions
 
-- Game target: Factorio 2.0.x + Space Age. Prefer exported prototypes over
+- Game target: Factorio 2.1 + Space Age. Prefer exported prototypes over
   memory for version-dependent facts.
 - Docs: `docs/factory-layout.md` is the layout design source of truth
   (min Σ r(e)·len(e) + α·Area objective, layered model, worked example).
