@@ -19,6 +19,8 @@ tags
 !demo-langgraph/factorio_agent/*.py
 !antlr-calculator/
 !antlr-calculator/**
+!demo-antlr/
+!demo-antlr/**
 !agent-factorio/
 !agent-factorio/docs/
 !agent-factorio/docs/*.md

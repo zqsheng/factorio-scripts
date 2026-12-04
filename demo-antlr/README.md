@@ -307,6 +307,80 @@ JSON introduces direct recursion: an object may contain arrays, and arrays may c
 }
 ```
 
+A complete ANTLR 4 implementation is available in [JSON.g4](JSON.g4):
+
+```g4
+grammar JSON;
+
+json
+    : value EOF
+    ;
+
+value
+    : object
+    | array
+    | STRING
+    | NUMBER
+    | 'true'
+    | 'false'
+    | 'null'
+    ;
+
+object
+    : '{' (pair (',' pair)*)? '}'
+    ;
+
+pair
+    : STRING ':' value
+    ;
+
+array
+    : '[' (value (',' value)*)? ']'
+    ;
+
+STRING
+    : '"' (ESCAPE | SAFECODEPOINT)* '"'
+    ;
+
+NUMBER
+    : '-'? ('0' | [1-9] [0-9]*)
+      ('.' [0-9]+)?
+      ([eE] [+-]? [0-9]+)?
+    ;
+
+WS
+    : [ \t\r\n]+ -> skip
+    ;
+
+fragment ESCAPE
+    : '\\' (
+        '"'
+        | '\\'
+        | '/'
+        | 'b'
+        | 'f'
+        | 'n'
+        | 'r'
+        | 't'
+        | 'u' HEX HEX HEX HEX
+      )
+    ;
+
+fragment SAFECODEPOINT
+    : ~["\\\u0000-\u001F]
+    ;
+
+fragment HEX
+    : [0-9a-fA-F]
+    ;
+```
+
+Generate the Python lexer and parser with:
+
+```sh
+antlr4 -Dlanguage=Python3 -visitor JSON.g4
+```
+
 ### SQL-like subset
 
 ```text

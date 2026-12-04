@@ -1,8 +1,29 @@
 """Runtime primitives for the context-aware Factorio design agent."""
 
-from .contracts import GameBridge, GoalEvaluator, Planner, Skill, SkillRegistry
 from .bridge import FactorioBridgeError
 from .checkpointing import checkpoint_db_path, create_sqlite_checkpointer
+from .circuit import (
+    CircuitBlueprintArtifact,
+    CircuitBlueprintCompiler,
+    CircuitCompositionCompiler,
+    CircuitCompositionError,
+    CircuitDesignResult,
+    CircuitFlattenResult,
+    CircuitNetworkAnalysis,
+    CircuitNetworkAnalyzer,
+    CircuitNetworkFinding,
+    CircuitSimulator,
+    CircuitSubagent,
+    CircuitUnitCatalog,
+    CircuitUnitDesign,
+    CircuitUnitKind,
+    CircuitUnitRef,
+    CircuitUnitRequest,
+    CircuitUnitSelector,
+    CircuitValidationResult,
+    CompoundCircuitDefinition,
+    build_default_circuit_catalog,
+)
 from .context import (
     CircuitEnvironmentSnapshot,
     CircuitNetworkSnapshot,
@@ -26,6 +47,7 @@ from .context import (
     UnknownFact,
     UnknownReason,
 )
+from .contracts import GameBridge, GoalEvaluator, Planner, Skill, SkillRegistry
 from .fake_bridge import FakeFactorioBridge
 from .layout import (
     Building,
@@ -51,12 +73,6 @@ from .layout import (
     configure_belt_tiers,
     manhattan,
 )
-from .perception import (
-    AnalyzeCircuitNetworkSkill,
-    DescribeLocalFactorySkill,
-    InspectSelectedEntitySkill,
-    PerceiveCharacterEnvironmentSkill,
-)
 from .loop import AgentLoop
 from .models import (
     AgentState,
@@ -69,12 +85,18 @@ from .models import (
     PlayerIdentity,
     PlayerSpacetimeObservation,
     PlayerSpacetimeResponse,
-    SpaceCoordinate,
     SkillContext,
     SkillOutcome,
     SkillResult,
+    SpaceCoordinate,
     TimeCoordinate,
     WorldObservation,
+)
+from .perception import (
+    AnalyzeCircuitNetworkSkill,
+    DescribeLocalFactorySkill,
+    InspectSelectedEntitySkill,
+    PerceiveCharacterEnvironmentSkill,
 )
 from .quantify import (
     BeltTierSpec,
@@ -98,28 +120,6 @@ from .single_player_bridge import (
     default_environment_state_path,
     default_game_data_path,
     default_player_state_path,
-)
-from .circuit import (
-    CircuitBlueprintArtifact,
-    CircuitBlueprintCompiler,
-    CircuitCompositionCompiler,
-    CircuitCompositionError,
-    CircuitFlattenResult,
-    CircuitNetworkAnalysis,
-    CircuitNetworkAnalyzer,
-    CircuitNetworkFinding,
-    CircuitDesignResult,
-    CircuitSimulator,
-    CircuitSubagent,
-    CircuitUnitDesign,
-    CircuitUnitCatalog,
-    CircuitUnitKind,
-    CircuitUnitRef,
-    CircuitUnitRequest,
-    CircuitUnitSelector,
-    CircuitValidationResult,
-    CompoundCircuitDefinition,
-    build_default_circuit_catalog,
 )
 
 __all__ = [
