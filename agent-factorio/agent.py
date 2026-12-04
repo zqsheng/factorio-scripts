@@ -16,6 +16,7 @@ from langgraph.prebuilt import ToolNode
 from blueprint_agent import BLUEPRINT_SPECIALIST_INSTRUCTION
 from layout_optimizer_agent import LAYOUT_OPTIMIZER_INSTRUCTION
 from llm_config import create_llm
+from meta_resolver_agent import META_RESOLVER_INSTRUCTION, solve_integer_model
 from runtime import (
     CircuitNetworkAnalyzer,
     CircuitSubagent,
@@ -33,7 +34,9 @@ from runtime import (
     default_game_data_path,
 )
 
-Domain = Literal["general", "layout", "blueprint", "circuit", "quantify"]
+Domain = Literal[
+    "general", "layout", "blueprint", "circuit", "quantify", "meta_resolver"
+]
 
 
 class AssistantState(MessagesState):
@@ -452,7 +455,43 @@ def route_request(state: AssistantState) -> dict[str, Domain]:
         None,
     )
     text = str(latest.content if latest is not None else "").lower()
+    if any(
+        word in text
+        for word in (
+            "复杂",
+            "抽象",
+            "开放式",
+            "不确定",
+            "multi-objective",
+            "open-ended",
+        )
+    ) and any(
+        word in text
+        for word in (
+            "建模",
+            "推理",
+            "求解",
+            "优化",
+            "model",
+            "reason",
+            "solve",
+            "optimi",
+        )
+    ):
+        return {"domain": "meta_resolver"}
     domains: tuple[tuple[Domain, tuple[str, ...]], ...] = (
+        (
+            "meta_resolver",
+            (
+                "meta-resolver",
+                "meta resolver",
+                "元求解",
+                "推导求解",
+                "建立数学模型",
+                "构建数学模型",
+                "复杂问题建模",
+            ),
+        ),
         (
             "circuit",
             (
@@ -567,6 +606,12 @@ def build_default_tools() -> dict[Domain, list[BaseTool]]:
             *search_tools,
         ],
         "quantify": [*production_tools, *search_tools],
+        "meta_resolver": [
+            solve_integer_model,
+            *layout_tools,
+            *perception_tools,
+            *search_tools,
+        ],
     }
 
 
@@ -585,6 +630,7 @@ def build_assistant_graph(
         "blueprint": BLUEPRINT_SPECIALIST_INSTRUCTION,
         "circuit": CIRCUIT_SPECIALIST_INSTRUCTION,
         "quantify": QUANTIFY_SPECIALIST_INSTRUCTION,
+        "meta_resolver": META_RESOLVER_INSTRUCTION,
     }
 
     workflow = StateGraph(AssistantState)

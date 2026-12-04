@@ -13,10 +13,12 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from agent import (
     build_assistant_graph,
+    build_default_tools,
     generate_circuit_blueprint,
     route_request,
     tavily_search,
 )
+from meta_resolver_agent import solve_integer_model
 
 
 class ToolCapableFakeModel(FakeMessagesListChatModel):
@@ -32,6 +34,8 @@ class ToolCapableFakeModel(FakeMessagesListChatModel):
         ("30 铁板每秒需要多少炉子", "quantify"),
         ("How many furnaces for 30 plates per second", "quantify"),
         ("优化传送带布局", "layout"),
+        ("用 meta-resolver 推导传送带布局", "meta_resolver"),
+        ("这是一个复杂的布局优化问题，请建模", "meta_resolver"),
         ("我周围有什么，背包里有什么", "general"),
         ("Explain Lua event handlers", "general"),
     ],
@@ -133,3 +137,71 @@ def test_graph_executes_tool_and_returns_to_specialist() -> None:
 
     assert any(isinstance(message, ToolMessage) for message in result["messages"])
     assert result["messages"][-1].content == "The validated timer blueprint is ready."
+
+
+def test_meta_resolver_graph_calls_integer_solver() -> None:
+    model = ToolCapableFakeModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "solve_integer_model",
+                        "args": {
+                            "problem": {
+                                "description": "at least five units",
+                                "variables": [
+                                    {"name": "machines", "lower": 0, "upper": 5}
+                                ],
+                                "constraints": [
+                                    {
+                                        "id": "output",
+                                        "coefficients": {"machines": 2},
+                                        "relation": ">=",
+                                        "rhs": 5,
+                                    }
+                                ],
+                                "objective": {
+                                    "coefficients": {"machines": 1},
+                                    "direction": "min",
+                                },
+                                "unresolved": ["electricity coverage"],
+                            }
+                        },
+                        "id": "solve-1",
+                        "type": "tool_call",
+                    }
+                ],
+            ),
+            AIMessage(content="Three machines; electricity remains unresolved."),
+        ]
+    )
+    graph = build_assistant_graph(
+        model=model,
+        tools_by_domain={"meta_resolver": [solve_integer_model]},
+        checkpointer=MemorySaver(),
+    )
+    result = graph.invoke(
+        {"messages": [HumanMessage(content="用 meta-resolver 求解")]},
+        config={"configurable": {"thread_id": str(uuid4())}},
+    )
+    tool_result = next(m for m in result["messages"] if isinstance(m, ToolMessage))
+    assert '"machines": 3' in tool_result.content
+    assert '"status": "partial"' in tool_result.content
+    assert "electricity coverage" in tool_result.content
+    assert result["domain"] == "meta_resolver"
+
+
+def test_meta_resolver_tools_include_calculation_and_game_facts() -> None:
+    names = {tool.name for tool in build_default_tools()["meta_resolver"]}
+    assert {
+        "solve_integer_model",
+        "plan_production",
+        "search_production_recipes",
+    } <= names
+
+
+def test_integer_model_tool_returns_structured_error_for_bad_input() -> None:
+    assert "error" in solve_integer_model.invoke(
+        {"problem": {"description": "incomplete"}}
+    )
