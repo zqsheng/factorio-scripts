@@ -25,6 +25,11 @@ tags
 !demo-postgres/**
 !demo-rabbitmq/
 !demo-rabbitmq/**
+demo-rabbitmq/__pycache__/
+demo-rabbitmq/__pycache__/**
+demo-rabbitmq/.venv/
+demo-rabbitmq/.venv/**
+demo-rabbitmq/*.sqlite3*
 !agent-factorio/
 !agent-factorio/docs/
 !agent-factorio/docs/*.md
