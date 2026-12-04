@@ -173,7 +173,9 @@ def test_flow_junction_ports_are_limited() -> None:
 
 
 def test_flow_network_splits_capacity_through_junctions() -> None:
-    feeder = FlowPath.from_path((0, -5), (0, -1), [(0, -5), (0, -4), (0, -3), (0, -2), (0, -1)], tier="yellow")
+    feeder = FlowPath.from_path(
+        (0, -5), (0, -1), [(0, -5), (0, -4), (0, -3), (0, -2), (0, -1)], tier="yellow"
+    )
     junction = FlowJunction(
         name="splitter",
         position=(0, 0),
@@ -199,7 +201,9 @@ def test_flow_network_splits_capacity_through_junctions() -> None:
     priority_network = FlowNetwork(paths=(feeder,), junctions=(priority_junction,))
 
     # priority output takes everything first; the remainder is undetermined
-    assert priority_network.junction_output_capacity(priority_junction, 0) == pytest.approx(15.0)
+    assert priority_network.junction_output_capacity(
+        priority_junction, 0
+    ) == pytest.approx(15.0)
     assert priority_network.junction_output_capacity(priority_junction, 1) is None
 
     unloaded = FlowNetwork(paths=(), junctions=(junction,))
@@ -220,7 +224,9 @@ def test_pipe_paths_reject_mixed_medium_and_have_no_constant_capacity() -> None:
     pipe_path = FlowPath(
         source=(0, 0),
         target=(0, 2),
-        segments=(FlowSegment(path=((0, 0), (0, 1), (0, 2)), mode="pipe", tier="pipe"),),
+        segments=(
+            FlowSegment(path=((0, 0), (0, 1), (0, 2)), mode="pipe", tier="pipe"),
+        ),
     )
 
     assert pipe_path.capacity is None

@@ -47,7 +47,16 @@ def test_counter_accumulates_pulses_and_resets() -> None:
         },
     )
 
-    assert [tick.outputs["count"] for tick in simulation.ticks] == [0, 2, 2, 4, 4, 4, 0, 0]
+    assert [tick.outputs["count"] for tick in simulation.ticks] == [
+        0,
+        2,
+        2,
+        4,
+        4,
+        4,
+        0,
+        0,
+    ]
 
 
 def test_timer_counts_emits_done_and_repeats() -> None:
@@ -74,7 +83,15 @@ def test_timer_holds_while_disabled_and_resumes() -> None:
         },
     )
 
-    assert [tick.outputs["elapsed"] for tick in simulation.ticks] == [0, 1, 2, 2, 2, 3, 4]
+    assert [tick.outputs["elapsed"] for tick in simulation.ticks] == [
+        0,
+        1,
+        2,
+        2,
+        2,
+        3,
+        4,
+    ]
 
 
 @pytest.mark.parametrize("kind", list(CircuitUnitKind))

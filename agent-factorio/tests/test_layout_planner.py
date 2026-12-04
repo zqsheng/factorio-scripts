@@ -33,9 +33,7 @@ def gear_plan(data: PrototypeData):
     return ProductionCalculator(data).solve(request)
 
 
-def test_planner_generates_placement_and_routes(
-    data: PrototypeData, gear_plan
-) -> None:
+def test_planner_generates_placement_and_routes(data: PrototypeData, gear_plan) -> None:
     proposal = LayoutPlanner(data, LayoutRules(mirror=True)).generate(gear_plan)
 
     assert len(proposal.candidates) == 2
@@ -73,30 +71,25 @@ def test_planner_reports_capacity_violations_on_slow_belt(
     assert fast.candidates[0].capacity_violations == ()
 
 
-def test_planner_mirror_reflects_coordinates(
-    data: PrototypeData, gear_plan
-) -> None:
+def test_planner_mirror_reflects_coordinates(data: PrototypeData, gear_plan) -> None:
     proposal = LayoutPlanner(data, LayoutRules(mirror=True)).generate(gear_plan)
     normal, mirrored = proposal.candidates
 
     assert normal.width == mirrored.width
     first_normal = normal.buildings[0]
     first_mirrored = mirrored.buildings[0]
-    assert (
-        first_normal.position[0] + first_mirrored.position[0]
-        == normal.width - 1
-    )
+    assert first_normal.position[0] + first_mirrored.position[0] == normal.width - 1
 
 
 def test_planner_vertical_orientation_transposes(
     data: PrototypeData, gear_plan
 ) -> None:
-    horizontal = LayoutPlanner(
-        data, LayoutRules(orientation="horizontal")
-    ).generate(gear_plan)
-    vertical = LayoutPlanner(
-        data, LayoutRules(orientation="vertical")
-    ).generate(gear_plan)
+    horizontal = LayoutPlanner(data, LayoutRules(orientation="horizontal")).generate(
+        gear_plan
+    )
+    vertical = LayoutPlanner(data, LayoutRules(orientation="vertical")).generate(
+        gear_plan
+    )
 
     assert vertical.candidates[0].width == horizontal.candidates[0].height
     assert vertical.candidates[0].height == horizontal.candidates[0].width
@@ -120,11 +113,26 @@ def test_planner_solution_is_renderable_and_measurable(
     network = solution.network
     assert network.total_length > 0
     assert network.bottleneck_capacity == 30.0
+    # min-cost objective Σ r(e) · len(e): rate-weighted across all edges
+    expected_cost = sum(
+        flow.rate_per_second * (len(flow.path) - 1)
+        for flow in solution.routed_flows
+    )
+    assert solution.transport_cost == pytest.approx(expected_cost)
+    assert solution.transport_cost > 0
 
 
-def test_verifier_passes_a_green_layout(
+def test_planner_mirror_preserves_transport_cost(
     data: PrototypeData, gear_plan
 ) -> None:
+    proposal = LayoutPlanner(data, LayoutRules(mirror=True)).generate(gear_plan)
+    normal, mirrored = proposal.candidates
+
+    # mirroring keeps every edge's routed length identical
+    assert mirrored.transport_cost == pytest.approx(normal.transport_cost)
+
+
+def test_verifier_passes_a_green_layout(data: PrototypeData, gear_plan) -> None:
     solution = (
         LayoutPlanner(
             data,
@@ -164,9 +172,7 @@ def test_verifier_flags_overlaps_and_missing_routes(
 
 
 def test_planner_rejects_invalid_plans(data: PrototypeData) -> None:
-    plan = ProductionCalculator(data).solve(
-        ProductionRequest(outputs={"loop-a": 1.0})
-    )
+    plan = ProductionCalculator(data).solve(ProductionRequest(outputs={"loop-a": 1.0}))
 
     with pytest.raises(ValueError, match="invalid production plan"):
         LayoutPlanner(data).generate(plan)
@@ -185,9 +191,7 @@ def test_planner_enforces_machine_preference(data: PrototypeData) -> None:
     solution = (
         LayoutPlanner(
             data,
-            LayoutRules(
-                preferences=PlayerPreferences(machine="electric-furnace")
-            ),
+            LayoutRules(preferences=PlayerPreferences(machine="electric-furnace")),
         )
         .generate(compliant_plan)
         .candidates[0]
@@ -203,28 +207,20 @@ def test_planner_enforces_machine_preference(data: PrototypeData) -> None:
     with pytest.raises(ValueError, match="prefers machine"):
         LayoutPlanner(
             data,
-            LayoutRules(
-                preferences=PlayerPreferences(machine="assembling-machine-1")
-            ),
+            LayoutRules(preferences=PlayerPreferences(machine="assembling-machine-1")),
         ).generate(mismatched_plan)
 
     with pytest.raises(ValueError, match="not in the exported game data"):
         LayoutPlanner(
             data,
-            LayoutRules(
-                preferences=PlayerPreferences(machine="assembling-machine-9")
-            ),
+            LayoutRules(preferences=PlayerPreferences(machine="assembling-machine-9")),
         ).generate(mismatched_plan)
 
 
-def test_planner_records_inserter_preference(
-    data: PrototypeData, gear_plan
-) -> None:
+def test_planner_records_inserter_preference(data: PrototypeData, gear_plan) -> None:
     proposal = LayoutPlanner(
         data,
         LayoutRules(preferences=PlayerPreferences(inserter="fast-inserter")),
     ).generate(gear_plan)
 
-    assert any(
-        "fast-inserter" in text for text in proposal.candidates[0].assumptions
-    )
+    assert any("fast-inserter" in text for text in proposal.candidates[0].assumptions)

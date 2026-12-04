@@ -1,0 +1,19 @@
+# Ruff configuration for Agent Factorio.
+# Config-only file: the project runs from source via PYTHONPATH, not installed.
+
+[tool.ruff]
+src = ["."]
+extend-exclude = ["graphify-out", "data"]
+
+[tool.ruff.lint]
+select = [
+    "E4",  # pycodestyle: imports and errors
+    "E7",  # pycodestyle: statements
+    "E9",  # pycodestyle: runtime issues
+    "F",   # pyflakes (unused imports/variables, f-string issues)
+    "B",   # flake8-bugbear (likely bugs)
+    "I",   # isort (import sorting and block formatting)
+]
+
+[tool.ruff.format]
+docstring-code-format = true

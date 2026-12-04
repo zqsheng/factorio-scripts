@@ -43,9 +43,7 @@ class ProductionCalculator:
             candidates = self._data.producing(item)
             explicit = request.recipe_choices.get(item)
             if explicit is not None and explicit not in candidates:
-                raise ValueError(
-                    f"recipe {explicit!r} does not produce item {item!r}"
-                )
+                raise ValueError(f"recipe {explicit!r} does not produce item {item!r}")
             if not candidates:
                 status[item] = "no_recipe"
                 unresolved.append(
@@ -72,12 +70,16 @@ class ProductionCalculator:
             alternatives = tuple(name for name in candidates if name != recipe_name)
             if explicit is not None:
                 resolutions[item] = RecipeResolution(
-                    item=item, recipe=recipe_name, reason="explicit",
+                    item=item,
+                    recipe=recipe_name,
+                    reason="explicit",
                     alternatives=alternatives,
                 )
             elif alternatives:
                 resolutions[item] = RecipeResolution(
-                    item=item, recipe=recipe_name, reason="default",
+                    item=item,
+                    recipe=recipe_name,
+                    reason="default",
                     alternatives=alternatives,
                 )
 
@@ -265,9 +267,7 @@ class ProductionCalculator:
                 name: max(
                     1,
                     math.ceil(
-                        flow.rate_per_second
-                        / spec.throughput_items_per_second
-                        - 1e-9
+                        flow.rate_per_second / spec.throughput_items_per_second - 1e-9
                     ),
                 )
                 for name, spec in sorted(self._data.belt_tiers.items())

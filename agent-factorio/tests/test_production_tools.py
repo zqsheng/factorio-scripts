@@ -17,9 +17,7 @@ def _write_game_data(tmp_path: Path, monkeypatch) -> Path:
     return path
 
 
-def test_plan_production_tool_returns_valid_plan(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_plan_production_tool_returns_valid_plan(tmp_path: Path, monkeypatch) -> None:
     _write_game_data(tmp_path, monkeypatch)
 
     result = plan_production.invoke(
@@ -32,9 +30,7 @@ def test_plan_production_tool_returns_valid_plan(
     assert result["raw_inputs"] == {"iron-ore": 30.0}
 
 
-def test_plan_production_tool_reports_unresolved(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_plan_production_tool_reports_unresolved(tmp_path: Path, monkeypatch) -> None:
     _write_game_data(tmp_path, monkeypatch)
 
     result = plan_production.invoke({"outputs": ["wood=5"]})

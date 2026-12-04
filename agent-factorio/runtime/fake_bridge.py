@@ -10,7 +10,9 @@ from .models import WorldObservation
 class FakeFactorioBridge:
     """Return queued observations and advance simulated game ticks on waits."""
 
-    def __init__(self, observations: list[WorldObservation] | tuple[WorldObservation, ...]):
+    def __init__(
+        self, observations: list[WorldObservation] | tuple[WorldObservation, ...]
+    ):
         if not observations:
             raise ValueError("at least one observation is required")
         self._observations = deque(observations)

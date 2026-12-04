@@ -42,8 +42,8 @@ class AssistantState(MessagesState):
     domain: Domain
 
 
-GENERAL_INSTRUCTION = Path(__file__).with_name("instruction.md").read_text(
-    encoding="utf-8"
+GENERAL_INSTRUCTION = (
+    Path(__file__).with_name("instruction.md").read_text(encoding="utf-8")
 )
 
 CIRCUIT_SPECIALIST_INSTRUCTION = """
@@ -206,15 +206,11 @@ def plan_belt_layout(
         for token in labs or []:
             position, sep, rest = token.partition("=")
             if not sep:
-                raise ValueError(
-                    f"expected building as x,y=WxH[@name], got {token!r}"
-                )
+                raise ValueError(f"expected building as x,y=WxH[@name], got {token!r}")
             dims, at, name = rest.partition("@")
             width_token, x_sep, height_token = dims.strip().partition("x")
             if not x_sep:
-                raise ValueError(
-                    f"expected building dimensions as WxH, got {dims!r}"
-                )
+                raise ValueError(f"expected building dimensions as WxH, got {dims!r}")
             optimizer.add_building(
                 position=_parse_point(position),
                 width=int(width_token),
@@ -388,9 +384,7 @@ def list_circuit_units() -> dict[str, Any]:
     catalog = build_default_circuit_catalog()
     return {
         "catalog_revision": catalog.revision,
-        "units": [
-            contract.model_dump(mode="json") for contract in catalog.contracts()
-        ],
+        "units": [contract.model_dump(mode="json") for contract in catalog.contracts()],
     }
 
 
@@ -438,9 +432,7 @@ def observe_circuit_network(radius: float = 16) -> dict[str, Any]:
         "observed_at_tick": context.observed_at_tick,
         "world_revision": context.world_revision,
         "circuit": snapshot.model_dump(mode="json"),
-        "analysis": CircuitNetworkAnalyzer()
-        .analyze(snapshot)
-        .model_dump(mode="json"),
+        "analysis": CircuitNetworkAnalyzer().analyze(snapshot).model_dump(mode="json"),
         "unknowns": [
             unknown.model_dump(mode="json")
             for unknown in context.unknowns
@@ -586,9 +578,7 @@ def build_assistant_graph(
 ):
     """Build the single supported LangGraph assistant runtime."""
     chat_model = model or create_llm()
-    domain_tools = (
-        build_default_tools() if tools_by_domain is None else tools_by_domain
-    )
+    domain_tools = build_default_tools() if tools_by_domain is None else tools_by_domain
     instructions: dict[Domain, str] = {
         "general": "Answer general Factorio scripting and design questions.",
         "layout": LAYOUT_OPTIMIZER_INSTRUCTION,

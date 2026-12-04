@@ -87,9 +87,7 @@ class CircuitSubagent:
             signal_bindings=signal_bindings,
         )
         if isinstance(materialized.design, CompoundCircuitDefinition):
-            return self._composition_compiler.flatten(
-                materialized.design
-            ).flat_design
+            return self._composition_compiler.flatten(materialized.design).flat_design
 
         lock = CircuitResolutionLock(
             catalog_revision=self._catalog.revision,
@@ -120,9 +118,7 @@ class CircuitSubagent:
         design = self.design(request)
         return CircuitDesignResult(design=design, validation=self.validate(design))
 
-    def design_blueprint(
-        self, request: CircuitUnitRequest
-    ) -> CircuitBlueprintArtifact:
+    def design_blueprint(self, request: CircuitUnitRequest) -> CircuitBlueprintArtifact:
         result = self.design_and_validate(request)
         if not result.validation.valid:
             raise ValueError(

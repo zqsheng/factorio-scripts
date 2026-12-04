@@ -15,6 +15,7 @@ from pydantic import Field
 from ..models import FrozenModel
 from ..quantify.data import PrototypeData
 from ..quantify.models import ProductionPlan
+from .cpsat import solve_group_anchors
 from .grid import Grid, Point, a_star
 from .models import (
     Building,
@@ -34,6 +35,9 @@ class LayoutRules(FrozenModel):
     machines_per_row: int = Field(default=8, ge=1)
     channel_width: int = Field(default=3, ge=1)
     mirror: bool = False
+    backend: Literal["greedy", "cp-sat"] = "greedy"
+    canvas_width: int | None = Field(default=None, ge=1)
+    canvas_height: int | None = Field(default=None, ge=1)
     preferences: PlayerPreferences = Field(default_factory=PlayerPreferences)
 
 
@@ -71,16 +75,30 @@ class LayoutSolution(FrozenModel):
     def network(self) -> FlowNetwork:
         return FlowNetwork(
             paths=tuple(
-                FlowPath.from_path(flow.source, flow.target, list(flow.path), tier=flow.tier)
+                FlowPath.from_path(
+                    flow.source, flow.target, list(flow.path), tier=flow.tier
+                )
                 for flow in self.routed_flows
             )
+        )
+
+    @property
+    def transport_cost(self) -> float:
+        """The min-cost objective Σ r(e) · len(e) over routed flows.
+
+        r(e) is the demanded rate on edge e; the objective is
+        backend-independent — greedy, CP-SAT, and SA candidates are all
+        comparable by this single number.
+        """
+        return sum(
+            flow.rate_per_second * (len(flow.path) - 1)
+            for flow in self.routed_flows
         )
 
     def render(self) -> str:
         grid = Grid(self.width, self.height)
         paths = {
-            str(index): list(flow.path)
-            for index, flow in enumerate(self.routed_flows)
+            str(index): list(flow.path) for index, flow in enumerate(self.routed_flows)
         }
         return grid.render(self.routed_flows, paths, buildings=self.buildings)
 
@@ -93,7 +111,9 @@ class LayoutProposal(FrozenModel):
 class _Group:
     """Bookkeeping for one machine group while the layout is assembled."""
 
-    def __init__(self, group_id: str, machine: str, count: int, width: int, height: int) -> None:
+    def __init__(
+        self, group_id: str, machine: str, count: int, width: int, height: int
+    ) -> None:
         self.group_id = group_id
         self.machine = machine
         self.count = count
@@ -118,9 +138,10 @@ class LayoutPlanner:
 
     def generate(self, plan: ProductionPlan) -> LayoutProposal:
         if not plan.valid:
-            details = "; ".join(
-                f"{item.item}: {item.reason}" for item in plan.unresolved
-            ) or "outputs are not guaranteed"
+            details = (
+                "; ".join(f"{item.item}: {item.reason}" for item in plan.unresolved)
+                or "outputs are not guaranteed"
+            )
             raise ValueError(
                 f"refusing to lay out an invalid production plan: {details}"
             )
@@ -164,7 +185,9 @@ class LayoutPlanner:
         """Line groups in dependency order: feeders before consumers."""
         deps: dict[str, set[str]] = {}
         for flow in plan.flows:
-            if flow.from_group.startswith("line:") and flow.to_group.startswith("line:"):
+            if flow.from_group.startswith("line:") and flow.to_group.startswith(
+                "line:"
+            ):
                 deps.setdefault(flow.to_group, set()).add(flow.from_group)
         order: list[str] = []
         resolved: set[str] = set()
@@ -187,11 +210,17 @@ class LayoutPlanner:
 
     def _machine_footprint(self, machine_name: str) -> tuple[int, int, bool]:
         machine = self._data.machines.get(machine_name)
-        if machine is not None and machine.width is not None and machine.height is not None:
+        if (
+            machine is not None
+            and machine.width is not None
+            and machine.height is not None
+        ):
             return machine.width, machine.height, True
         return 1, 1, False
 
-    def _build_candidate(self, plan: ProductionPlan, *, mirrored: bool) -> LayoutSolution:
+    def _build_candidate(
+        self, plan: ProductionPlan, *, mirrored: bool
+    ) -> LayoutSolution:
         rules = self._rules
         lines_by_group = {f"line:{line.item}": line for line in plan.lines}
         order = self._ordered_line_ids(plan)
@@ -199,14 +228,15 @@ class LayoutPlanner:
         for group_id in order:
             line = lines_by_group[group_id]
             width, height, _ = self._machine_footprint(line.machine)
-            groups[group_id] = _Group(group_id, line.machine, line.machine_count, width, height)
+            groups[group_id] = _Group(
+                group_id, line.machine, line.machine_count, width, height
+            )
 
-        # place machine groups top to bottom; rows of machines per group with
-        # free belt channels between groups
+        # geometry pass: per-group box size (machines laid row-major inside);
+        # anchor positions come from the selected backend
         assumptions: list[str] = []
         left_margin = 2
-        x0 = left_margin
-        y = 1
+        boxes: dict[str, tuple[int, int]] = {}
         max_row_extent = 0
         for group_id in order:
             group = groups[group_id]
@@ -217,15 +247,65 @@ class LayoutPlanner:
                     "(exported prototypes lack dimensions)"
                 )
             rows = math.ceil(group.count / rules.machines_per_row)
-            group.x0 = x0
-            group.y_top = y
             extent = min(rules.machines_per_row, group.count) * group.width
             max_row_extent = max(max_row_extent, extent)
-            group.x1 = x0 + extent - 1
-            group.y_bottom = group.y_top + rows * group.height - 1
-            y = group.y_bottom + 1 + rules.channel_width
-        width = x0 + max_row_extent + 2
-        height = y
+            boxes[group_id] = (extent, rows * group.height)
+
+        if rules.backend == "cp-sat":
+            width = rules.canvas_width or (
+                left_margin
+                + sum(box_width for box_width, _ in boxes.values())
+                + 2 * len(boxes)
+                + 2
+            )
+            height = rules.canvas_height or (
+                1
+                + sum(box_height for _, box_height in boxes.values())
+                + rules.channel_width * len(boxes)
+                + 1
+            )
+            anchors = solve_group_anchors(
+                groups=[(gid, box_w, box_h) for gid, (box_w, box_h) in boxes.items()],
+                flows=[
+                    (flow.from_group, flow.to_group, flow.rate_per_second)
+                    for flow in plan.flows
+                    if flow.from_group.startswith("line:")
+                    and flow.to_group.startswith("line:")
+                ],
+                input_edges=[
+                    (flow.to_group, flow.rate_per_second)
+                    for flow in plan.flows
+                    if flow.from_group.startswith("input:")
+                ],
+                output_edges=[
+                    (flow.from_group, flow.rate_per_second)
+                    for flow in plan.flows
+                    if flow.to_group.startswith("output:")
+                ],
+                width=width,
+                height=height,
+            )
+            for group_id in order:
+                group = groups[group_id]
+                extent, box_height = boxes[group_id]
+                group.x0, group.y_top = anchors[group_id]
+                group.x1 = group.x0 + extent - 1
+                group.y_bottom = group.y_top + box_height - 1
+        else:
+            # greedy: stack groups top to bottom, free belt channels between
+            x0 = left_margin
+            y = 1
+            for group_id in order:
+                group = groups[group_id]
+                extent, box_height = boxes[group_id]
+                group.x0 = x0
+                group.y_top = y
+                max_row_extent = max(max_row_extent, extent)
+                group.x1 = x0 + extent - 1
+                group.y_bottom = group.y_top + box_height - 1
+                y = group.y_bottom + 1 + rules.channel_width
+            width = rules.canvas_width or (x0 + max_row_extent + 2)
+            height = rules.canvas_height or y
 
         # assign one distinct port tile per flow edge endpoint
         boundary_input_y = 1
@@ -253,6 +333,12 @@ class LayoutPlanner:
             else:
                 raise ValueError(f"unknown flow target group: {flow.to_group!r}")
             endpoints[index] = (source_point, target_point)
+
+        # ports are fixed: reserve them upfront so no route may pass through
+        # another flow's port tile (each edge exempt its own two endpoints)
+        reserved_ports: set[Point] = {
+            point for pair in endpoints.values() for point in pair
+        }
 
         # place buildings and route each flow edge independently
         optimizer = LayoutOptimizer(width=width, height=height)
@@ -286,29 +372,86 @@ class LayoutPlanner:
             raise ValueError(
                 f"belt tier {preferences.belt_tier!r} is not in the exported game data"
             )
-        for index, flow in enumerate(plan.flows):
-            source_point, target_point = endpoints[index]
-            edge_grid = Grid(width=width, height=height, obstacles=optimizer.grid.obstacles)
-            edge_grid.occupied = set(optimizer.grid.occupied)
-            path_points = a_star(edge_grid, source_point, target_point)
-            label = f"{flow.from_group} -> {flow.to_group} ({flow.item} {flow.rate_per_second}/s)"
-            if path_points is None:
-                unrouted.append(label)
-                continue
-            optimizer.grid.reserve(path_points)
-            routed.append(
-                RoutedFlow(
-                    item=flow.item,
-                    rate_per_second=flow.rate_per_second,
-                    tier=preferences.belt_tier,
-                    from_group=flow.from_group,
-                    to_group=flow.to_group,
-                    path=tuple(path_points),
-                )
+        flow_labels = {
+            index: (
+                f"{flow.from_group} -> {flow.to_group} "
+                f"({flow.item} {flow.rate_per_second}/s)"
             )
+            for index, flow in enumerate(plan.flows)
+        }
+
+        def attempt_routing(order: list[int]) -> tuple[list[RoutedFlow], list[str]]:
+            """Route the given edges sequentially; high-rate edges first get
+            direct paths, later edges detour around them."""
+            attempt_grid = Grid(
+                width=width, height=height, obstacles=optimizer.grid.obstacles
+            )
+            base_occupied = set(optimizer.grid.occupied)
+            routed_tiles: set[Point] = set()
+            attempt_routed: list[RoutedFlow] = []
+            attempt_unrouted: list[str] = []
+            for index in order:
+                source_point, target_point = endpoints[index]
+                flow = plan.flows[index]
+                attempt_grid.occupied = (
+                    base_occupied
+                    | routed_tiles
+                    | (reserved_ports - {source_point, target_point})
+                )
+                print(
+                    "DBG",
+                    index,
+                    flow_labels[index],
+                    "start",
+                    source_point,
+                    "target",
+                    target_point,
+                    "blocked",
+                    sorted(attempt_grid.occupied),
+                )
+                path_points = a_star(attempt_grid, source_point, target_point)
+                print("DBG  ->", "FOUND" if path_points else "NO PATH")
+                if path_points is None:
+                    attempt_unrouted.append(flow_labels[index])
+                    continue
+                routed_tiles.update(path_points)
+                attempt_routed.append(
+                    RoutedFlow(
+                        item=flow.item,
+                        rate_per_second=flow.rate_per_second,
+                        tier=preferences.belt_tier,
+                        from_group=flow.from_group,
+                        to_group=flow.to_group,
+                        path=tuple(path_points),
+                    )
+                )
+            return attempt_routed, attempt_unrouted
+
+        # first pass: highest-rate edges claim direct paths first
+        primary_order = sorted(
+            range(len(plan.flows)),
+            key=lambda index: -plan.flows[index].rate_per_second,
+        )
+        routed, unrouted = attempt_routing(primary_order)
+        # retry pass: give failed edges the freshest grid, everything else detours
+        if unrouted:
+            failed_labels = set(unrouted)
+            retry_order = [
+                index
+                for index in primary_order
+                if flow_labels[index] in failed_labels
+            ] + [
+                index
+                for index in primary_order
+                if flow_labels[index] not in failed_labels
+            ]
+            retry_routed, retry_unrouted = attempt_routing(retry_order)
+            if len(retry_unrouted) <= len(unrouted):
+                routed, unrouted = retry_routed, retry_unrouted
+        for index, flow in enumerate(plan.flows):
             if flow.rate_per_second > tier.throughput_items_per_second + 1e-9:
                 capacity_violations.append(
-                    f"{label} needs {flow.rate_per_second}/s but one "
+                    f"{flow_labels[index]} needs {flow.rate_per_second}/s but one "
                     f"{preferences.belt_tier!r} belt provides "
                     f"{tier.throughput_items_per_second}/s"
                 )
@@ -354,7 +497,9 @@ class LayoutPlanner:
                 for building in solution.buildings
             ),
             routed_flows=tuple(
-                flow.model_copy(update={"path": tuple(flip(point) for point in flow.path)})
+                flow.model_copy(
+                    update={"path": tuple(flip(point) for point in flow.path)}
+                )
                 for flow in solution.routed_flows
             ),
             unrouted=solution.unrouted,
@@ -382,7 +527,9 @@ class LayoutPlanner:
                 for building in solution.buildings
             ),
             routed_flows=tuple(
-                flow.model_copy(update={"path": tuple(swap(point) for point in flow.path)})
+                flow.model_copy(
+                    update={"path": tuple(swap(point) for point in flow.path)}
+                )
                 for flow in solution.routed_flows
             ),
             unrouted=solution.unrouted,

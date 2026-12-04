@@ -45,9 +45,7 @@ class LayoutOptimizer:
             for dx in range(-radius, radius + 1):
                 for dy in range(-radius, radius + 1):
                     candidate = (x0 + dx, y0 + dy)
-                    building = Building(
-                        position=candidate, dimensions=(width, height)
-                    )
+                    building = Building(position=candidate, dimensions=(width, height))
                     if self._is_footprint_free(building.footprint()):
                         return candidate
         return None
@@ -60,7 +58,12 @@ class LayoutOptimizer:
         tier: str = "yellow",
     ) -> None:
         self.links.append(
-            Link(source=source, target=target, name=name or f"{source}->{target}", tier=tier)
+            Link(
+                source=source,
+                target=target,
+                name=name or f"{source}->{target}",
+                tier=tier,
+            )
         )
 
     def add_building(
@@ -72,9 +75,7 @@ class LayoutOptimizer:
         name: str = "",
     ) -> Building:
         """Place a building footprint and reserve it so routing avoids it."""
-        building = Building(
-            name=name, position=position, dimensions=(width, height)
-        )
+        building = Building(name=name, position=position, dimensions=(width, height))
         if not self._is_footprint_free(building.footprint()):
             raise LayoutPlanningError(
                 f"building footprint at {position} overlaps reserved tiles"

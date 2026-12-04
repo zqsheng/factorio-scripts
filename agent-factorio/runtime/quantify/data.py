@@ -81,7 +81,11 @@ class PrototypeData(FrozenModel):
         """Sorted machines whose categories include `category`."""
         return tuple(
             sorted(
-                (machine for machine in self.machines.values() if category in machine.categories),
+                (
+                    machine
+                    for machine in self.machines.values()
+                    if category in machine.categories
+                ),
                 key=lambda machine: machine.name,
             )
         )

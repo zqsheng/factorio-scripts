@@ -34,6 +34,12 @@ repeating/one-shot timer、delayed latch、层级 logical net、deterministic fl
 已经实现 Circuit Blueprint Compiler：逻辑网络红/绿二着色、端口 anchor、组合器实体布局、
 wire connector、blueprint JSON、压缩字符串、解码回读和 Factorio 2.1 隔离进程导入验证。
 
+已经落地工厂布局 v1（2026-12-04）：`runtime/quantify/` 量化包（反向求解机器数、
+rated netlist、按需运输量化：带档位/车道数/爪数）、`runtime/layout/` 布线引擎移植与
+统一流模型（belt/underground/pipe、闭环、inserter、分流器）、`LayoutPlanner` 可行模式
+布局生成、`LayoutVerifier` 解析验证；助手新增 quantify 工具域与 `PlayerPreferences`
+玩家偏好（机器/带档/爪，量化与布局两阶段生效）。
+
 ## 1. Delivery Strategy
 
 实施顺序是：

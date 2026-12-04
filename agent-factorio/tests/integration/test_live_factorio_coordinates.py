@@ -87,9 +87,7 @@ def test_live_player_spacetime_coordinates(tmp_path: Path) -> None:
     read_data = contents_dir / "data"
     write_data = tmp_path / "single-player-data"
     mods_dir = tmp_path / "mods"
-    snapshot_path = (
-        write_data / "script-output/agent-factorio/player-spacetime.json"
-    )
+    snapshot_path = write_data / "script-output/agent-factorio/player-spacetime.json"
     environment_path = (
         write_data / "script-output/agent-factorio/player-environment.json"
     )
@@ -164,10 +162,7 @@ def test_live_player_spacetime_coordinates(tmp_path: Path) -> None:
     assert environment.inventory.total_count == 42
     assert any(entity.name == "stone-furnace" for entity in environment.entities)
     assert any(resource.name == "iron-ore" for resource in environment.resources)
+    assert any(network.color == "red" for network in environment.circuit.networks)
     assert any(
-        network.color == "red" for network in environment.circuit.networks
-    )
-    assert any(
-        connection.color == "red"
-        for connection in environment.circuit.connections
+        connection.color == "red" for connection in environment.circuit.connections
     )

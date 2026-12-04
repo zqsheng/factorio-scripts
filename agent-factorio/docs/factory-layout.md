@@ -2,8 +2,8 @@
 
 ## 1. 文档状态
 
-- 状态：v1 设计定稿(目标与顶层设计已确认)
-- 前置：电路链路与只读感知已实现;`runtime/layout/` 已从 layout-optimizer 移植(布线层)
+- 状态：v1 已实现并测试通过(2026-12-04;135 tests)。速率层 `runtime/quantify/`、布局层 `LayoutPlanner`(可行模式)与 `LayoutVerifier` 落地;`runtime/layout/` 已从 layout-optimizer 移植(布线层)
+- 前置：电路链路与只读感知已实现
 - 参考：[Helmod](https://mods.factorio.com/mod/Helmod)(速率层量化模型蓝本)、[optimization.md](optimization.md)
 
 ## 2. 目标阶梯
@@ -30,20 +30,22 @@
 ```python
 class BoundaryPort(FrozenModel):
     item: str
-    position: Point                     # 边界 tile + 朝向
-    min_rate_per_second: float | None   # outputs 必填;inputs 可选(供应能力)
+    position: Point  # 边界 tile + 朝向
+    min_rate_per_second: float | None  # outputs 必填;inputs 可选(供应能力)
+
 
 class FactorySpec(FrozenModel):
-    area: Rectangle                     # 设计区 + 固定实体(障碍)
+    area: Rectangle  # 设计区 + 固定实体(障碍)
     inputs: tuple[BoundaryPort, ...]
     outputs: tuple[BoundaryPort, ...]
     recipes: tuple[RecipeRequest, ...]  # 目标产物与速率,或机器数覆盖
     goal: LayoutGoal
 
+
 class LayoutGoal(FrozenModel):
     mode: Literal["feasible", "compact"]
-    weights: ObjectiveWeights           # area / belt_length / cost(L1 用)
-    allow_mirror: bool = False          # 候选生成开关
+    weights: ObjectiveWeights  # area / belt_length / cost(L1 用)
+    allow_mirror: bool = False  # 候选生成开关
     allow_module_replication: bool = False
 ```
 
@@ -115,8 +117,9 @@ The rate layer emits a **rated netlist** — the true input of placement and rou
 class FlowEdge(FrozenModel):
     item: str
     rate_per_second: float
-    from_group: str   # machine group | boundary port | bus
+    from_group: str  # machine group | boundary port | bus
     to_group: str
+
 
 class ProductionPlan(...):
     ...
@@ -141,32 +144,75 @@ methodology, decomposed into three layers of different nature:
 | Trunk structure | semi-structured | bus lane count derived from `Σ lanes`; groups attach by flow affinity |
 | Local connection | pattern library (zero search) | inserter / pump snap patterns selected by rate |
 
-### 6.1 Objective (FLP formulation)
+### 6.1 Problem formulation (min-cost)
 
-Classic facility-layout objective — flow × distance:
+The layout problem is a constrained min-cost problem. Given machine groups G,
+boundary ports P, junctions J, and the rated netlist E — each edge
+`e = (item, r(e), from, to)` with `r(e)` in items/s:
 
-```text
-minimize  Cost = α·Area + β·Σ_ij ( rate_ij × distance_ij ) + γ·LaneUsage
+**Objective**
+
+$$
+\min \;\; \sum_{e \in E} r_e \, \mathrm{len}(e)
+\; + \; \alpha \cdot \mathrm{Area}
+\; + \; \gamma \sum_{e \in E} \mathrm{turns}(e)
+$$
+
+**Constraints** (hard, never soft costs):
+
+- capacity: $\mathrm{cap}(\mathrm{path}_e) \geq r_e$ — lanes × tier ≥ rate
+- footprints pairwise disjoint, within bounds
+- flow conservation at junctions: $\sum \mathrm{in} = \sum \mathrm{out}$
+- inserter supply ≥ machine input rate
+
+- `r(e)`: items/s demanded on edge e — rate-weighted, NOT uniform wirelength
+  (a 40 items/s edge outweighs a 0.5 items/s edge by 80× — the formal
+  main-bus intuition).
 ```
 
-- `rate_ij`: items/s on flow edge ij (rate-weighted, NOT uniform wirelength;
-  a 40 items/s edge outweighs a 0.5 items/s edge by 80×, which pulls
-  high-flow groups together — the formal version of the main-bus intuition).
-- `distance_ij`: estimated rectilinear distance between group anchors
-  (rate-weighted HPWL proxy, computable before routing).
-- Hard constraints (never soft costs):
-  - `capacity(route_ij) = lanes_ij × belt_tier_capacity ≥ rate_ij`
-  - `inserter_supply(machine) ≥ machine_input_rate` per machine
-  - no footprint overlap; boundary ports fixed.
+- `r(e) · len(e)` is the classic facility-layout "flow × distance" term:
+  rate-weighted, NOT uniform wirelength (a 40 items/s edge outweighs a
+  0.5 items/s edge by 80× — the formal main-bus intuition).
+- `len(e)` is the routed length in tiles (exact after routing; an HPWL
+  proxy before routing). Hard constraints are never soft costs.
+- The objective is **backend-independent**: every solver (greedy, CP-SAT,
+  SA) minimizes the same function, so all candidates are comparable by a
+  single number.
+
+#### Solver backends and the problem IR
+
+The problem is data (`LayoutProblem`: groups, nets, junctions, weights);
+algorithms are pluggable backends behind one protocol:
+
+```text
+LayoutProblem ──▶ LayoutSolver(Protocol) ──▶ LayoutSolution
+                     ├── greedy + A*        (default; feasible fast)
+                     ├── CP-SAT placement   (min Σ r·dist + packing;
+                     │     backend="cp-sat", available via OR-Tools)
+                     ├── per-net min-cost routing + junction conservation
+                     └── SA                 (mirror/replication candidates)
+```
+
+Two-stage decomposition keeps each backend tractable: placement is a
+discrete packing/min-cost assignment (CP-SAT territory, tens of groups);
+routing then solves per-net min-cost paths — A* with unit costs IS a
+single-net min-cost path solver, and junction flow conservation expresses
+the splitter semantics.
+中文补充:问题的"值"全部是数据(`LayoutProblem`),算法可插拔;分流器 = 流守恒,
+布线 = 逐网最小费用路,摆放 = CP 打包 + 最小费用。
 
 ### 6.2 Lane sizing; belts vs pipes
 
-```text
-belts: lanes_ij = ceil( rate_ij / belt_tier_capacity )
-       length affects fill latency and entity cost only — not throughput.
-pipes: throughput decays with run length
-       pump_cadence = f(rate, length) — the only length-coupled mode.
-```
+$$
+\text{belts: } \mathrm{lanes}_e = \left\lceil \frac{r_e}{\tau_t} \right\rceil
+$$
+belt length affects fill latency and entity cost only — not throughput.
+
+$$
+\text{pipes: } \mathrm{throughput}(e) = g\big(r_e, \mathrm{len}(e)\big)
+$$
+pipe throughput decays with run length; pump cadence follows — the only
+length-coupled mode.
 
 Two different constraint classes in the router: belts are checked against
 capacity, pipes against the pump-distance table.
@@ -208,11 +254,224 @@ with a fixed topology).
 
 Proposal 必须写明验证级别,不冒充;边失败时报瓶颈位置(哪条边/哪个机器组)。
 
-## 8. v1 范围
+## 8. Worked Example: 30 iron plates/s smelting block (modeling draft)
 
-做:速率层(Helmod 式)+ rated netlist(`flows`)+ 原型导出 + CLI
-(`plan-production`)+ 夹具测试;游戏数据对接与摆放/布线/Proposal 的串联为
-后续切片。
+> Status: discussion draft — clarifies the mathematical model; not final,
+> drives no implementation.
 
-不做(显式):插件/beacon 效应、循环配方求解、跨线副产物抵扣、几何优化搜索
-(模拟退火/镜像/复制候选 — §6 的进阶切片)、CP-SAT、逐 tick 带仿真。
+### 8.1 Case instantiation
+
+Requirement: output 30 iron plates/s. One machine group = the furnace row;
+iron ore 30/s enters from the boundary.
+
+```text
+Sets and parameters (from quantifier output + prototype export):
+  G = {furnace}                         # one machine group
+  P = {in:iron-ore, in:coal, out:iron-plate}
+  E = {e1: (iron-ore, 30, in → group),
+       e2: (iron-plate, 30, group → out),
+       e3: (coal, 2.16, in → group)}    # stone-furnace variant only: fuel flow
+
+Parameters:
+  stone furnace    footprint 2×2, 0.3125 plates/s, 90 kW  → 96 furnaces, coal 2.16/s
+  electric furnace footprint 3×3, 0.625 plates/s, 180 kW  → 48 furnaces, 8.64 MW
+  belt tier throughput: yellow 15 / red 30 / blue 45
+
+Machine input taxonomy (three classes, modeled differently):
+  main material flow → flow edge (belt/lane sizing, rate-coupled)
+  fuel flow          → flow edge (second belt, typically on the far side of
+                       the row; rate = energy draw ÷ fuel heating value)
+  electricity        → coverage constraint (pole reach) + power aggregate
+                       (8.64 MW affects upstream power planning)
+  # fuel rate derivation: coal 4 MJ/unit → 90 kJ/s ÷ 4000 kJ/unit = 0.0225 u/s
+```
+中文补充:机器输入分三类 — 主原料、燃料(可推导的物流边)、电力(覆盖约束),建模方式各不相同。
+
+### 8.2 Decision variables (layered model — placement stage)
+
+$$
+n_c, n_r \in \mathbb{Z}_{\geq 0}, \quad
+(x_g, y_g) \in \mathbb{Z}_{\geq 0}^2, \quad
+L_e \in \mathbb{Z}_{\geq 1}, \quad
+\mathrm{path}_e \in \text{tile sequences}
+$$
+
+- $n_c, n_r$: columns/rows inside the group
+- $(x_g, y_g)$: group anchor
+- $L_e$: belt lanes per flow edge
+- $\mathrm{path}_e$: solved by the router (proxy length at placement)
+
+### 8.3 Constraints (instantiated)
+
+- capacity: $n_c \cdot n_r \geq \lceil \text{machines} \rceil$ — 96 (stone) / 48 (electric)
+- collision: machine footprints pairwise disjoint, within bounds
+- $L_{e_1} \cdot 15 \geq 30 \Rightarrow L_{e_1} \geq 2$ (yellow); $L_{e_2} \geq \lceil 30 / \tau \rceil$; $L_{e_3} \geq 1$ (coal 2.16/s, yellow suffices)
+- coverage (electric only): every furnace within pole reach, 8.64 MW total
+- inserters: $0.3125 < 0.83 \Rightarrow$ 1 per furnace
+
+### 8.4 Objective (instantiated)
+
+Stone variant:
+
+$$
+\min \;\; 30\,\mathrm{len}(e_1) + 30\,\mathrm{len}(e_2)
++ 2.16\,\mathrm{len}(e_3) + \alpha \cdot \mathrm{Area}
+$$
+
+Electric variant:
+
+$$
+\min \;\; 30\,\mathrm{len}(e_1) + 30\,\mathrm{len}(e_2)
++ \alpha \cdot \mathrm{Area} + \lambda \cdot \text{uncovered}
+$$
+
+Both main edges share rate 30; the stone variant adds a low-weight fuel term
+(2.16/s) that still decides whether a second belt channel exists. For the
+electric variant, coverage enters either as a penalty (λ) or as a hard
+constraint — undecided.
+中文补充:石炉方案多一条煤流;电炉方案电力进目标(罚项)或作硬约束,待定。
+
+### 8.5 Modeling questions raised by this example
+
+1. **Row/column ratio vs belt length**: 96 furnaces as 2×48 or 4×24? Flatter
+   means longer port distances; squarer means more Area. What proxy for
+   `len(e)` at placement time (anchor manhattan, port-to-port)?
+2. **Tier-space trade-off**: 30/s via 1 blue belt (narrow channel) or 2 red
+   (channel +1 wide)? Lane count is not a free parameter — it changes Area.
+3. **Port geometry**: fixed y on the boundary, or sliding (variable)?
+4. **Inserter-to-furnace side**: which side of the belt? Pattern choice
+   constrains group row height (the belt channel must hug the furnace row).
+5. **Dual-input geometry (stone)**: ore and coal belts on opposite sides of
+   the row (classic) or same-side double belt? Coal's 2.16/s weight is low,
+   but its channel geometry is decided by the inserter pattern, not by rate.
+6. **Electricity as a constraint class**: pole reach is a disk-coverage
+   constraint — a different class from flow edges. Requires exporting pole
+   reach (not in game-data.json yet), or v1 assumes "power access is
+   guaranteed by the player".
+中文补充:以上六条即本案例暴露的建模决策点,逐条讨论定稿后 §8 转为正式模型。
+
+### 8.6 Mathematical model (formal, MILP)
+
+The placement stage (layered model) is a mixed-integer linear program.
+Routing is solved post-hoc per net (A* = single-net min-cost path); the
+model uses a linear proxy length per edge.
+
+**Sets**
+
+$$
+G = \{F\} \text{ (furnace group)}, \quad
+E = \{e_1\, (in \to F),\ e_2\, (F \to out)\}, \quad
+T = \{\text{yellow}, \text{red}, \text{blue}\}
+$$
+
+**Parameters**
+
+$$
+r_{e_1} = r_{e_2} = 30, \quad
+W_F = 48,\ H_F = 8, \quad
+\tau_{\text{yellow}} = 15,\ \tau_{\text{red}} = 30,\ \tau_{\text{blue}} = 45
+$$
+
+with canvas bounds $W, H$, area weight $\alpha \in \mathbb{R}_{> 0}$, and
+fixed boundary ports $p_{in} = (0, y_{in})$, $p_{out} = (W-1, y_{out})$.
+
+**Decision variables**
+
+$$
+(x_F, y_F) \in \mathbb{Z}_{\geq 0}^2, \quad
+L_{e} \in \mathbb{Z}_{\geq 1}, \quad
+d_e \in \mathbb{Z}_{\geq 0}, \quad
+b_{gh} \in \{0,1\}, \quad
+A \in \mathbb{Z}_{\geq 0}
+$$
+
+- $(x_F, y_F)$: group anchor (top-left corner)
+- $L_e$: belt lanes assigned to edge $e$
+- $d_e$: proxy routed length of edge $e$ (manhattan, linearized via $|\cdot|$ aux vars)
+- $b_{gh}$: separation selector between boxes $g$ and $h$ (4-way)
+- $A$: used canvas area (bounding box of all groups)
+
+**Model**
+
+Objective:
+
+$$
+\min \quad \sum_{e \in E} r_e \, d_e + \alpha A
+$$
+
+Capacity and lane bounds:
+
+$$
+\tau_{t(e)} L_e \geq r_e, \quad L_e \geq 1 \quad \forall e \in E
+$$
+
+Placement bounds:
+
+$$
+0 \leq x_F \leq W - W_F, \quad 0 \leq y_F \leq H - H_F
+$$
+
+Non-overlap (one of four separations holds; linearized by $b_{gh}$):
+
+$$
+(x_F + W_F \leq x') \lor (x' + W' \leq x_F) \lor
+(y_F + H_F \leq y') \lor (y' + H' \leq y_F)
+$$
+
+Proxy routed length:
+
+$$
+d_e = |x_{u_e} - x_{v_e}| + |y_{u_e} - y_{v_e}| \quad \forall e \in E
+$$
+
+Area:
+
+$$
+A = \Big(\max_g(x_g{+}W_g) - \min_g x_g\Big)
+\cdot \Big(\max_g(y_g{+}H_g) - \min_g y_g\Big)
+$$
+
+Model class: **MILP** — all constraints linear; disjunctions and absolute
+values are linearized with the binaries/auxiliary variables above. CP-SAT
+solves this formulation natively (no nonlinear features required).
+
+**Instantiation on this example** (stone variant, q = 24 per row, yellow tier):
+
+```text
+G = {F}:  W_F = 24·2 = 48, H_F = 4·2 = 8, M_F = 96
+E:  r_{e1} = r_{e2} = 30
+capacity:  15·L_{e1} ≥ 30 → L_{e1} ≥ 2 ;  L_{e2} ≥ 2
+objective: min 30·(d_{e1} + d_{e2}) + α·A
+```
+
+**Degeneracy note (why this case is instructive):** with a single group
+between a left input port and a right output port, the manhattan proxy
+yields `d_{e1} + d_{e2} = (W − W_F) + (y_out − y_in) − H_F` — all anchor
+coordinates cancel. The flow term is constant; only the α·A term retains
+geometric preference (squarer = smaller A). The objective becomes genuinely
+position-sensitive only with **two or more groups** (relative placement
+matters) or **sliding ports** (variable y_in/y_out). This is the formal
+argument for making multi-group, sliding-port cases the first real test of
+the CP-SAT backend.
+中文补充:形式化为 MILP;单组案例中锚点坐标在目标里相消,退化为"选行列比最小化面积"
+— 这正是需要多组/滑动端口的正式论证。
+
+## 9. v1 实现状态
+
+已实现(2026-12-04,135 tests 守护):
+
+- 速率层 `runtime/quantify/`:配方解析 DFS(判环/歧义记录)+ 拓扑需求传播;
+  机器数、rated netlist(`flows`)、原料/能耗、unresolved 诚实上报
+- 运输量化 `size_transport`(**按需求解**):每条流量边的带档位/车道数/
+  全档位对照;爪数按机器分摊(单爪吞吐由玩家申报)
+- 原型导出:桥接 mod 写 `game-data.json`(机器含脚印、配方、建筑脚印、带档位)
+- CLI `plan-production`;助手工具 `plan_production` / `search_production_recipes`
+  / `search_buildings` / `plan_belt_layout`
+- 布局层 v1:`LayoutPlanner`(可行模式,含镜像/垂直候选)+ `LayoutVerifier`
+  (界内/重叠/交叉/容量/连通等命名检查),无效计划直接拒绝
+
+后续切片(显式不做):
+
+- 插件/beacon 效应、循环配方求解、跨线副产物抵扣
+- 摆放搜索进阶(模拟退火/镜像/复制候选 — §6 的进阶切片)、
+  inserter 摆放模式库、逐 tick 带仿真、CP-SAT

@@ -80,9 +80,7 @@ def default_game_data_path() -> Path:
     override = os.environ.get("FACTORIO_GAME_DATA")
     if override:
         return Path(override).expanduser()
-    return _factorio_user_data_dir() / (
-        "script-output/agent-factorio/game-data.json"
-    )
+    return _factorio_user_data_dir() / ("script-output/agent-factorio/game-data.json")
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,11 +162,15 @@ class SinglePlayerEventBridge:
         observation = self.observe_player_environment()
         scope = observation.scope
         selected_radius = scope.radius if radius is None else radius
-        selected_entity_limit = scope.entity_limit if entity_limit is None else entity_limit
+        selected_entity_limit = (
+            scope.entity_limit if entity_limit is None else entity_limit
+        )
         selected_resource_limit = (
             scope.resource_limit if resource_limit is None else resource_limit
         )
-        selected_fields = scope.entity_fields if entity_fields is None else entity_fields
+        selected_fields = (
+            scope.entity_fields if entity_fields is None else entity_fields
+        )
         if selected_radius <= 0:
             raise ValueError("radius must be positive")
         if selected_radius > scope.radius:
@@ -193,7 +195,9 @@ class SinglePlayerEventBridge:
             raise ValueError(f"unsupported entity fields: {sorted(unknown_fields)}")
 
         nearby_entities = [
-            entity for entity in observation.entities if entity.distance <= selected_radius
+            entity
+            for entity in observation.entities
+            if entity.distance <= selected_radius
         ]
         nearby_resources = [
             resource
@@ -342,9 +346,7 @@ class SinglePlayerEventBridge:
         observer.schedule(handler, str(state_path.parent), recursive=False)
         observer.start()
         deadline = (
-            time.monotonic() + timeout_seconds
-            if timeout_seconds is not None
-            else None
+            time.monotonic() + timeout_seconds if timeout_seconds is not None else None
         )
         previous: ObservationT | None = None
         try:

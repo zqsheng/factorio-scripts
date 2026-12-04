@@ -198,8 +198,7 @@ class CircuitCompositionCompiler:
                 materialized=materialized,
                 design=child_design,
                 contract_ports={
-                    port.name: port
-                    for port in materialized.registration.contract.ports
+                    port.name: port for port in materialized.registration.contract.ports
                 },
                 nested_instances=nested_instances,
             )

@@ -55,9 +55,7 @@ def test_plan_belt_layout_routes_around_building_footprint() -> None:
     assert result["valid"] is True
     path = result["paths"][0]
     assert path["length"] == 13  # 7 horizontal + 3 up + 3 down around the 5x5 lab
-    biolab_tiles = {
-        (x, y) for x in range(2, 7) for y in range(1, 6)
-    }
+    biolab_tiles = {(x, y) for x in range(2, 7) for y in range(1, 6)}
     for x, y in path["path"]:
         assert (x, y) not in biolab_tiles
 

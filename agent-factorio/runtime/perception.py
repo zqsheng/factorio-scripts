@@ -150,8 +150,7 @@ class DescribeLocalFactorySkill:
                     else None
                 ),
                 "unknowns": [
-                    unknown.model_dump(mode="json")
-                    for unknown in game_context.unknowns
+                    unknown.model_dump(mode="json") for unknown in game_context.unknowns
                 ],
             },
         )
@@ -211,6 +210,5 @@ class AnalyzeCircuitNetworkSkill:
             isinstance(snapshot, dict)
             and isinstance(analysis, dict)
             and analysis.get("network_count") == len(snapshot.get("networks", ()))
-            and analysis.get("connection_count")
-            == len(snapshot.get("connections", ()))
+            and analysis.get("connection_count") == len(snapshot.get("connections", ()))
         )

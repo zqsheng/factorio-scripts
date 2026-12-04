@@ -148,9 +148,7 @@ def validate_one_shot_timer(
             "starts_at_zero": elapsed[0] == 0,
             "reaches_duration": elapsed[duration + 1] == duration,
             "single_done_pulse": done_ticks == [duration + 2],
-            "disarms_after_done": all(
-                value == 0 for value in elapsed[duration + 2 :]
-            ),
+            "disarms_after_done": all(value == 0 for value in elapsed[duration + 2 :]),
             "does_not_repeat": all(value == 0 for value in done[duration + 3 :]),
             "reset_clears_elapsed": reset_elapsed[2:] == [0, 0, 0],
             "reset_suppresses_done": set(reset_done) == {0},
@@ -180,7 +178,7 @@ def validate_delayed_latch(
         {
             "holds_low_while_waiting": all(value == 0 for value in q[:set_tick]),
             "sets_after_delay": q[set_tick] == 1,
-            "holds_after_done": q[set_tick:reset_tick + 1] == [1, 1, 1],
+            "holds_after_done": q[set_tick : reset_tick + 1] == [1, 1, 1],
             "reset_after_one_tick": q[reset_tick + 1] == 0,
             "binary_output": set(q) <= {0, 1},
         }

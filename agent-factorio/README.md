@@ -264,9 +264,9 @@ ENABLE_TAVILY_SEARCH=0 ./agent-factorio/launch.sh
 - `runtime/perception.py`: Read-only environment, entity, and local-summary skills.
 - `runtime/circuit/`: Versioned unit catalog, primitive and compound IR,
   deterministic flattening, tick simulator, and Factorio blueprint compiler.
-- `runtime/layout/`: Belt-routing engine (A* with turn penalties, surface and
-  underground segments, generic building footprints) ported from
-  `layout-optimizer/`.
+- `runtime/layout/`: Belt-routing engine and layout planner/verifier (A* with
+  turn penalties, surface/underground/pipe segments, closed loops, inserters,
+  junctions, generic building footprints) ported from `layout-optimizer/`.
 - `runtime/quantify/`: Helmod-style production quantification — rates to
   machine counts, rated netlist flows, and honest unresolved reporting.
 - `factorio-mod/`: Read-only Factorio bridge mod and isolated mod list.

@@ -275,7 +275,7 @@ def make_timer(
                             elapsed_signal,
                             Comparator.GREATER_OR_EQUAL,
                             duration_ticks,
-                        )
+                        ),
                     )
                 ),
                 outputs=(

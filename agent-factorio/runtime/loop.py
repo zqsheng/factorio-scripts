@@ -78,7 +78,9 @@ class AgentLoop:
             "terminal_reason": None,
             "events": [],
         }
-        return self.graph.invoke(initial, config=self._config(session_id, max_iterations))
+        return self.graph.invoke(
+            initial, config=self._config(session_id, max_iterations)
+        )
 
     def resume_approval(
         self,
@@ -103,7 +105,9 @@ class AgentLoop:
         }
 
     @staticmethod
-    def _event(state: AgentState, node: str, message: str, **data: Any) -> list[LoopEvent]:
+    def _event(
+        state: AgentState, node: str, message: str, **data: Any
+    ) -> list[LoopEvent]:
         return [
             LoopEvent(
                 iteration=state.get("iteration_count", 0),
@@ -165,7 +169,9 @@ class AgentLoop:
             "approval", self._route, {"dispatch": "dispatch", "end": END}
         )
 
-        return workflow.compile(checkpointer=self.checkpointer, name="factorio_main_loop")
+        return workflow.compile(
+            checkpointer=self.checkpointer, name="factorio_main_loop"
+        )
 
     @staticmethod
     def _route(state: AgentState) -> str:
@@ -254,7 +260,9 @@ class AgentLoop:
                 "events": self._event(state, "plan", "empty plan rejected"),
             }
 
-        unknown = sorted({step.skill for step in plan.steps if not self.skills.contains(step.skill)})
+        unknown = sorted(
+            {step.skill for step in plan.steps if not self.skills.contains(step.skill)}
+        )
         if unknown:
             return {
                 "route": "end",
@@ -320,7 +328,9 @@ class AgentLoop:
         skill = self.skills.get(context.step.skill)
         try:
             result = skill.execute(self.bridge, context)
-        except Exception as exc:  # Skill boundaries must become inspectable graph state.
+        except (
+            Exception
+        ) as exc:  # Skill boundaries must become inspectable graph state.
             result = SkillResult(
                 outcome=SkillOutcome.FAILED,
                 message=str(exc),
@@ -382,7 +392,9 @@ class AgentLoop:
         if result.outcome is SkillOutcome.RETRY:
             return self._handle_retry(state, result.message or "skill requested retry")
         if result.outcome is SkillOutcome.REPLAN:
-            return self._request_replan(state, result.message or "skill requested replan")
+            return self._request_replan(
+                state, result.message or "skill requested replan"
+            )
         if result.outcome is SkillOutcome.WAIT:
             return {
                 "route": "wait",
@@ -413,7 +425,11 @@ class AgentLoop:
                 "retry_count": retry_count,
                 "route": "dispatch",
                 "events": self._event(
-                    state, "verify", "retrying current step", reason=reason, retry=retry_count
+                    state,
+                    "verify",
+                    "retrying current step",
+                    reason=reason,
+                    retry=retry_count,
                 ),
             }
         state_with_retry: AgentState = {**state, "retry_count": retry_count}
@@ -440,7 +456,11 @@ class AgentLoop:
             "replan_count": replan_count,
             "route": "plan",
             "events": self._event(
-                state, "replan", "replanning requested", reason=reason, count=replan_count
+                state,
+                "replan",
+                "replanning requested",
+                reason=reason,
+                count=replan_count,
             ),
         }
 

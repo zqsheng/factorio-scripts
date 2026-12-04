@@ -119,7 +119,10 @@ class CircuitSimulator:
         if unknown_ticks:
             raise ValueError(f"input event ticks outside simulation: {unknown_ticks}")
         unknown_ports = {
-            name for values in events.values() for name in values if name not in input_ports
+            name
+            for values in events.values()
+            for name in values
+            if name not in input_ports
         }
         if unknown_ports:
             raise ValueError(f"unknown input ports: {sorted(unknown_ports)}")
@@ -132,9 +135,7 @@ class CircuitSimulator:
 
         for tick in range(ticks):
             levels.update(events.get(tick, {}))
-            networks: dict[str, dict[str, int]] = {
-                name: {} for name in design.networks
-            }
+            networks: dict[str, dict[str, int]] = {name: {} for name in design.networks}
 
             for port_name, value in levels.items():
                 port = input_ports[port_name]
@@ -182,9 +183,7 @@ class CircuitSimulator:
                     )
                     assert right is not None
                     value = _arithmetic(left, node.operator, right)
-                    next_outputs[node.id] = (
-                        {node.output_signal: value} if value else {}
-                    )
+                    next_outputs[node.id] = {node.output_signal: value} if value else {}
                     continue
 
                 assert isinstance(node, DeciderCombinator)

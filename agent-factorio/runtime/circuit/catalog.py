@@ -104,8 +104,7 @@ class CircuitUnitCatalog:
         )
         if key in self._registrations:
             raise ValueError(
-                "duplicate circuit implementation: "
-                f"{registration.implementation.key}"
+                f"duplicate circuit implementation: {registration.implementation.key}"
             )
         self._registrations[key] = registration
         if default_for_kind:
@@ -135,9 +134,7 @@ class CircuitUnitCatalog:
         candidates = [
             registration
             for key, registration in self._registrations.items()
-            if key[0] == selector.kind
-            and key[1] == variant
-            and key[2] == version
+            if key[0] == selector.kind and key[1] == variant and key[2] == version
         ]
         if not candidates:
             raise ValueError(
@@ -145,8 +142,7 @@ class CircuitUnitCatalog:
             )
 
         implementation_id = (
-            selector.implementation_id
-            or candidates[0].contract.default_implementation
+            selector.implementation_id or candidates[0].contract.default_implementation
         )
         key = (selector.kind, variant, version, implementation_id)
         try:

@@ -38,9 +38,7 @@ def test_context_builder_preserves_direct_sources_and_empty_vs_unknown() -> None
 
 def test_context_builder_marks_truncated_and_stale_facts() -> None:
     source = observation().model_copy(
-        update={
-            "completeness": ObservationCompleteness(entities_truncated=True)
-        }
+        update={"completeness": ObservationCompleteness(entities_truncated=True)}
     )
 
     context = GameContextBuilder(max_age_ticks=5).build(
@@ -108,8 +106,7 @@ def test_reconcile_marks_same_revision_disagreement() -> None:
     context = builder.reconcile(previous, conflicting)
 
     assert any(
-        unknown.path == "player.inventory"
-        and unknown.reason is UnknownReason.CONFLICT
+        unknown.path == "player.inventory" and unknown.reason is UnknownReason.CONFLICT
         for unknown in context.unknowns
     )
 
@@ -126,8 +123,7 @@ def test_reconcile_does_not_let_old_revision_replace_new_context() -> None:
 
     assert context.world_revision == 200
     assert any(
-        unknown.path == "world_revision"
-        and unknown.reason is UnknownReason.CONFLICT
+        unknown.path == "world_revision" and unknown.reason is UnknownReason.CONFLICT
         for unknown in context.unknowns
     )
 

@@ -80,8 +80,7 @@ def test_generated_circuit_blueprints_import_in_factorio(tmp_path: Path) -> None
     write_data.mkdir()
     shutil.copytree(PROJECT_DIR / "factorio-mod", mods_dir)
     scenario_dir = (
-        mods_dir
-        / "agent-factorio-bridge_0.1.0/scenarios/blueprint-validation"
+        mods_dir / "agent-factorio-bridge_0.1.0/scenarios/blueprint-validation"
     )
     scenario_dir.mkdir()
     scenario_dir.joinpath("control.lua").write_text(

@@ -108,9 +108,7 @@ def _circuit_connector(color: WireColor) -> int:
 class CircuitBlueprintCompiler:
     """Physicalize standard circuit IR using one colored anchor per network."""
 
-    def assign_network_colors(
-        self, design: CircuitUnitDesign
-    ) -> dict[str, WireColor]:
+    def assign_network_colors(self, design: CircuitUnitDesign) -> dict[str, WireColor]:
         adjacency = {network: set() for network in design.networks}
         for node in design.combinators:
             if not isinstance(node, (ArithmeticCombinator, DeciderCombinator)):
@@ -339,9 +337,7 @@ class CircuitBlueprintCompiler:
             raise BlueprintCompileError(
                 f"wire between entities {source_entity} and {target_entity} is too long"
             )
-        wires.append(
-            [source_entity, source_connector, target_entity, target_connector]
-        )
+        wires.append([source_entity, source_connector, target_entity, target_connector])
 
     def _arithmetic_behavior(self, node: ArithmeticCombinator) -> dict[str, Any]:
         conditions: dict[str, Any] = {
@@ -364,13 +360,9 @@ class CircuitBlueprintCompiler:
                     "comparator": comparison.comparator.value,
                 }
                 if conditions:
-                    condition["compare_type"] = (
-                        "and" if comparison_index > 0 else "or"
-                    )
+                    condition["compare_type"] = "and" if comparison_index > 0 else "or"
                 if comparison.second_signal is not None:
-                    condition["second_signal"] = _signal_id(
-                        comparison.second_signal
-                    )
+                    condition["second_signal"] = _signal_id(comparison.second_signal)
                 else:
                     condition["constant"] = comparison.constant
                 conditions.append(condition)

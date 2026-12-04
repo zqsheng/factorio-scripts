@@ -130,7 +130,9 @@ class LlmSettings:
             "or LLM_API_BASE must point to an OpenAI-compatible endpoint"
         )
 
-    def resolve_api_key(self, *, required: bool = True) -> tuple[str | None, str | None]:
+    def resolve_api_key(
+        self, *, required: bool = True
+    ) -> tuple[str | None, str | None]:
         generic_key = os.getenv("LLM_API_KEY")
         if generic_key:
             return generic_key, "LLM_API_KEY"

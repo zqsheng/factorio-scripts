@@ -4,7 +4,7 @@
 
 - 状态：Draft
 - 目标版本：Context Perception MVP
-- 默认游戏环境：Factorio 2.x 本地游戏或独立测试存档
+- 默认游戏环境：Factorio 2.0.x + Space Age 本地游戏或独立测试存档（与 instruction.md 一致）
 - 默认交互模式：人类主导、Agent 辅助、只读感知优先
 
 ## 2. Product Positioning

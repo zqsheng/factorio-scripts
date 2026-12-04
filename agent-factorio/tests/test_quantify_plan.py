@@ -114,8 +114,7 @@ def data() -> PrototypeData:
 
 def flows_by_endpoint(plan):
     return {
-        (flow.from_group, flow.to_group): flow.rate_per_second
-        for flow in plan.flows
+        (flow.from_group, flow.to_group): flow.rate_per_second for flow in plan.flows
     }
 
 
@@ -245,9 +244,7 @@ def test_byproducts_surface_as_surplus(data: PrototypeData) -> None:
 
 
 def test_cycles_block_dependents_without_invention(data: PrototypeData) -> None:
-    plan = ProductionCalculator(data).solve(
-        ProductionRequest(outputs={"c": 1.0})
-    )
+    plan = ProductionCalculator(data).solve(ProductionRequest(outputs={"c": 1.0}))
 
     assert plan.valid is False
     assert plan.lines == ()
@@ -261,9 +258,7 @@ def test_cycles_block_dependents_without_invention(data: PrototypeData) -> None:
 
 
 def test_missing_recipe_is_reported(data: PrototypeData) -> None:
-    plan = ProductionCalculator(data).solve(
-        ProductionRequest(outputs={"wood": 5.0})
-    )
+    plan = ProductionCalculator(data).solve(ProductionRequest(outputs={"wood": 5.0}))
 
     assert plan.valid is False
     assert plan.unresolved[0].reason == "no_recipe"

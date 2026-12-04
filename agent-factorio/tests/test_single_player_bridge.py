@@ -18,9 +18,7 @@ from runtime import (
 )
 
 
-def player_state_payload(
-    *, tick: int = 180, x: float = 3.5, y: float = -7.25
-) -> dict:
+def player_state_payload(*, tick: int = 180, x: float = 3.5, y: float = -7.25) -> dict:
     return {
         "protocol_version": "1",
         "ok": True,
@@ -69,9 +67,7 @@ def environment_state_payload(*, tick: int = 180, revision: int | None = None) -
             },
             "inventory": {
                 "available": True,
-                "items": [
-                    {"name": "iron-plate", "quality": "normal", "count": 42}
-                ],
+                "items": [{"name": "iron-plate", "quality": "normal", "count": 42}],
                 "total_count": 42,
                 "slot_count": 80,
                 "empty_slot_count": 79,
@@ -192,9 +188,7 @@ def test_single_player_bridge_reads_typed_state(tmp_path: Path) -> None:
     path = tmp_path / "player-spacetime.json"
     write_player_state(path, player_state_payload())
 
-    observation = SinglePlayerEventBridge(
-        SinglePlayerBridgeConfig(path)
-    ).observe()
+    observation = SinglePlayerEventBridge(SinglePlayerBridgeConfig(path)).observe()
 
     assert observation.tick == 180
     assert observation.revision == 180
@@ -244,9 +238,10 @@ def test_single_player_bridge_reads_character_environment(tmp_path: Path) -> Non
     assert circuit.connections[0].target.in_scope is False
     world = bridge.observe()
     assert world.facts["game_context"]["player"]["inventory"]["total_count"] == 42
-    assert world.facts["game_context"]["circuit_networks"]["networks"][0][
-        "network_id"
-    ] == 900
+    assert (
+        world.facts["game_context"]["circuit_networks"]["networks"][0]["network_id"]
+        == 900
+    )
 
 
 def test_area_projection_marks_result_limit_truncation(tmp_path: Path) -> None:

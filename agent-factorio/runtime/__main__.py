@@ -271,9 +271,7 @@ def main(arguments: list[str] | None = None) -> int:
 
     if options.command == "design-circuit-unit":
         try:
-            result = CircuitSubagent().design_and_validate(
-                circuit_request(options)
-            )
+            result = CircuitSubagent().design_and_validate(circuit_request(options))
         except ValueError as exc:
             print(f"circuit design failed: {exc}", file=sys.stderr)
             return 1
@@ -294,9 +292,7 @@ def main(arguments: list[str] | None = None) -> int:
 
     if options.command == "plan-production":
         try:
-            data = PrototypeData.load(
-                options.game_data or default_game_data_path()
-            )
+            data = PrototypeData.load(options.game_data or default_game_data_path())
             request = ProductionRequest(
                 outputs=_parse_rate_pairs(options.output),
                 available_inputs=_parse_rate_pairs(options.input),
@@ -356,9 +352,7 @@ def main(arguments: list[str] | None = None) -> int:
                     entity_limit=options.entity_limit,
                     resource_limit=options.resource_limit,
                     entity_fields=(
-                        tuple(options.entity_fields)
-                        if options.entity_fields
-                        else None
+                        tuple(options.entity_fields) if options.entity_fields else None
                     ),
                 )
             elif options.command == "player-context":
@@ -367,9 +361,7 @@ def main(arguments: list[str] | None = None) -> int:
                     entity_limit=options.entity_limit,
                     resource_limit=options.resource_limit,
                     entity_fields=(
-                        tuple(options.entity_fields)
-                        if options.entity_fields
-                        else None
+                        tuple(options.entity_fields) if options.entity_fields else None
                     ),
                     current_tick=options.current_tick,
                     max_age_ticks=options.max_age_ticks,
@@ -378,9 +370,7 @@ def main(arguments: list[str] | None = None) -> int:
                 observation = bridge.observe_entity(
                     options.unit_number,
                     entity_fields=(
-                        tuple(options.entity_fields)
-                        if options.entity_fields
-                        else None
+                        tuple(options.entity_fields) if options.entity_fields else None
                     ),
                 )
             elif options.command in {"circuit-network", "analyze-circuit-network"}:
@@ -394,7 +384,9 @@ def main(arguments: list[str] | None = None) -> int:
                             {
                                 "observed_at_tick": context.observed_at_tick,
                                 "world_revision": context.world_revision,
-                                "circuit": context.circuit_networks.model_dump(mode="json"),
+                                "circuit": context.circuit_networks.model_dump(
+                                    mode="json"
+                                ),
                                 "analysis": CircuitNetworkAnalyzer()
                                 .analyze(context.circuit_networks)
                                 .model_dump(mode="json"),

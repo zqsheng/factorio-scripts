@@ -8,6 +8,7 @@ from typing import Annotated, Any, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+
 class FrozenModel(BaseModel):
     """Base model for checkpoint-safe immutable runtime values."""
 
@@ -142,7 +143,10 @@ class PlayerSpacetimeResponse(FrozenModel):
             raise ValueError("successful response must contain data and no error")
         if not self.ok and (self.error is None or self.data is not None):
             raise ValueError("failed response must contain an error and no data")
-        if self.data is not None and self.data.observed_at_tick != self.observed_at_tick:
+        if (
+            self.data is not None
+            and self.data.observed_at_tick != self.observed_at_tick
+        ):
             raise ValueError("response and observation ticks must match")
         return self
 

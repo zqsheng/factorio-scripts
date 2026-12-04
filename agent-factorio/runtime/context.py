@@ -166,7 +166,9 @@ class CircuitEnvironmentSnapshot(FrozenModel):
             raise ValueError("circuit network result exceeds the declared limit")
         if len(self.connections) > self.connection_limit:
             raise ValueError("circuit connection result exceeds the declared limit")
-        network_keys = {(network.color, network.network_id) for network in self.networks}
+        network_keys = {
+            (network.color, network.network_id) for network in self.networks
+        }
         if len(network_keys) != len(self.networks):
             raise ValueError("circuit color and network id pairs must be unique")
         if any(len(network.signals) > self.signal_limit for network in self.networks):
@@ -252,7 +254,10 @@ class PlayerEnvironmentResponse(FrozenModel):
             raise ValueError("successful response must contain data and no error")
         if not self.ok and (self.error is None or self.data is not None):
             raise ValueError("failed response must contain an error and no data")
-        if self.data is not None and self.data.observed_at_tick != self.observed_at_tick:
+        if (
+            self.data is not None
+            and self.data.observed_at_tick != self.observed_at_tick
+        ):
             raise ValueError("response and observation ticks must match")
         return self
 
@@ -363,7 +368,9 @@ class GameContextBuilder:
         unknown_fields = set(requested_fields) - self.SUPPORTED_FIELDS
         if unknown_fields:
             raise ValueError(f"unsupported context fields: {sorted(unknown_fields)}")
-        evaluated_tick = observation.observed_at_tick if current_tick is None else current_tick
+        evaluated_tick = (
+            observation.observed_at_tick if current_tick is None else current_tick
+        )
         if evaluated_tick < observation.observed_at_tick:
             raise ValueError("current_tick cannot predate the observation")
 
@@ -377,9 +384,7 @@ class GameContextBuilder:
         )
         age = evaluated_tick - observation.observed_at_tick
         state = (
-            FreshnessState.FRESH
-            if age <= self.max_age_ticks
-            else FreshnessState.STALE
+            FreshnessState.FRESH if age <= self.max_age_ticks else FreshnessState.STALE
         )
         freshness_value = Freshness(
             observed_at_tick=observation.observed_at_tick,
@@ -409,7 +414,10 @@ class GameContextBuilder:
                     source_id=source_id,
                 )
             )
-        if "entities" in requested_fields and observation.completeness.entities_truncated:
+        if (
+            "entities" in requested_fields
+            and observation.completeness.entities_truncated
+        ):
             unknowns.append(
                 UnknownFact(
                     path="nearby_entities",
@@ -418,7 +426,10 @@ class GameContextBuilder:
                     source_id=source_id,
                 )
             )
-        if "resources" in requested_fields and observation.completeness.resources_truncated:
+        if (
+            "resources" in requested_fields
+            and observation.completeness.resources_truncated
+        ):
             unknowns.append(
                 UnknownFact(
                     path="nearby_resources",
@@ -447,8 +458,7 @@ class GameContextBuilder:
                     )
                 )
             if any(
-                network.signals_truncated
-                for network in observation.circuit.networks
+                network.signals_truncated for network in observation.circuit.networks
             ):
                 unknowns.append(
                     UnknownFact(
@@ -468,9 +478,7 @@ class GameContextBuilder:
                 time=observation.time,
                 space=observation.space,
                 inventory=(
-                    observation.inventory
-                    if "inventory" in requested_fields
-                    else None
+                    observation.inventory if "inventory" in requested_fields else None
                 ),
             ),
             nearby_entities=(

@@ -103,13 +103,9 @@ class FlowPath(FrozenModel):
     def validate_single_medium(self) -> "FlowPath":
         families = {segment.medium_family for segment in self.segments}
         if len(families) > 1:
-            raise ValueError(
-                "a flow path cannot mix item and fluid segments"
-            )
+            raise ValueError("a flow path cannot mix item and fluid segments")
         if self.is_loop and self.length < 4:
-            raise ValueError(
-                "closed flow loops must span at least 4 tiles"
-            )
+            raise ValueError("closed flow loops must span at least 4 tiles")
         return self
 
     @classmethod
@@ -175,9 +171,7 @@ class FlowPath(FrozenModel):
                 if directions[index] != directions[(index + 1) % len(directions)]
             )
         return sum(
-            1
-            for first, second in zip(directions, directions[1:])
-            if first != second
+            1 for first, second in zip(directions, directions[1:]) if first != second
         )
 
     @property
@@ -198,9 +192,7 @@ class FlowPath(FrozenModel):
         )
 
     def describe(self) -> str:
-        capacity = (
-            f"{self.capacity:.1f}" if self.capacity is not None else "n/a"
-        )
+        capacity = f"{self.capacity:.1f}" if self.capacity is not None else "n/a"
         return (
             f"FlowPath({self.source} -> {self.target}, length={self.length}, "
             f"turns={self.turns}, travel_time={self.travel_time:.2f}s, "
@@ -247,9 +239,7 @@ class FlowNetwork(FrozenModel):
 
     @property
     def bottleneck_capacity(self) -> float | None:
-        capacities = [
-            path.capacity for path in self.paths if path.capacity is not None
-        ]
+        capacities = [path.capacity for path in self.paths if path.capacity is not None]
         if not capacities:
             return None
         return min(capacities)
@@ -348,7 +338,9 @@ class Inserter(FrozenModel):
             self.source[0] + self.target[0] != 2 * self.position[0]
             or self.source[1] + self.target[1] != 2 * self.position[1]
         ):
-            raise ValueError("inserter position must be the midpoint of source and target")
+            raise ValueError(
+                "inserter position must be the midpoint of source and target"
+            )
         span = abs(self.source[0] - self.target[0]) + abs(
             self.source[1] - self.target[1]
         )
@@ -384,7 +376,9 @@ class FlowJunction(FrozenModel):
         if width < 1 or height < 1:
             raise ValueError("junction dimensions must be positive")
         if not 1 <= len(self.inputs) <= 2:
-            raise ValueError(f"junction must have 1 or 2 inputs, got {len(self.inputs)}")
+            raise ValueError(
+                f"junction must have 1 or 2 inputs, got {len(self.inputs)}"
+            )
         if not 1 <= len(self.outputs) <= 2:
             raise ValueError(
                 f"junction must have 1 or 2 outputs, got {len(self.outputs)}"

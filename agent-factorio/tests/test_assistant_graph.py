@@ -88,7 +88,9 @@ def test_tavily_search_returns_error_instead_of_crashing(
         def search(self, **kwargs):
             raise RuntimeError("SSL: connection exploded")
 
-    monkeypatch.setitem(sys.modules, "tavily", types.SimpleNamespace(TavilyClient=FailingClient))
+    monkeypatch.setitem(
+        sys.modules, "tavily", types.SimpleNamespace(TavilyClient=FailingClient)
+    )
 
     result = tavily_search.invoke({"query": "biolab recipe"})
 
