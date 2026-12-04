@@ -21,6 +21,10 @@ tags
 !antlr-calculator/**
 !demo-antlr/
 !demo-antlr/**
+!demo-postgres/
+!demo-postgres/**
+!demo-rabbitmq/
+!demo-rabbitmq/**
 !agent-factorio/
 !agent-factorio/docs/
 !agent-factorio/docs/*.md

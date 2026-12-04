@@ -105,3 +105,9 @@ export DEEPSEEK_API_KEY="your-deepseek-api-key"
 ```
 
 Override the model with `LANGGRAPH_MODEL` or `--model` when needed.
+
+## RabbitMQ demo
+
+The `demo-rabbitmq/` directory contains a local RabbitMQ work-queue example
+using Python and Pika, including producer confirms, manual consumer
+acknowledgements, and operational caveats. See its README for startup and usage.
