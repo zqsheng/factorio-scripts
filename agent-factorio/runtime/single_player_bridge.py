@@ -80,7 +80,7 @@ def default_game_data_path() -> Path:
     override = os.environ.get("FACTORIO_GAME_DATA")
     if override:
         return Path(override).expanduser()
-    return _factorio_user_data_dir() / ("script-output/agent-factorio/game-data.json")
+    return Path(__file__).resolve().parent.parent / "game-data.json"
 
 
 @dataclass(frozen=True, slots=True)

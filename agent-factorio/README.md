@@ -120,8 +120,10 @@ PYTHONPATH=agent-factorio .venv/bin/python -m runtime \
   plan-production --output iron-plate=30 --input iron-ore=60
 ```
 
-The bridge mod writes `game-data.json` (machines and recipes) on init and on
-`/agent-export-context`; set `FACTORIO_GAME_DATA` to override the path.
+The agent uses the project-root `game-data.json` by default. The bridge mod writes
+a fresh export to Factorio’s `script-output/agent-factorio/game-data.json` on init
+and on `/agent-export-context`; copy it to the project root to refresh the default,
+or set `FACTORIO_GAME_DATA` to use another path directly.
 
 ## Knowledge Assistant
 

@@ -444,19 +444,21 @@ local function collect_game_data()
   -- Read-only export of crafting machines and recipes. recipe.energy is the
   -- prototype crafting time; verify the unit convention against the live game
   -- during integration (iron-plate should be 3.2s).
+  -- Factorio 2.x exposes prototypes through the global LuaPrototypes object.
   local machines = {}
-  for name, entity in pairs(game.entity_prototypes) do
-    if entity.crafting_categories ~= nil and entity.crafting_speed ~= nil and entity.type ~= "player" then
+  for name, entity in pairs(prototypes.get_entity_filtered({ { filter = "type", type = { "assembling-machine", "furnace", "rocket-silo" } } })) do
+    local crafting_speed = entity.get_crafting_speed()
+    if crafting_speed ~= nil and entity.energy_usage ~= nil then
       local spec = {
         categories = entity.crafting_categories,
-        crafting_speed = entity.crafting_speed,
+        crafting_speed = crafting_speed,
         energy_kw = (entity.energy_usage or 0) / 1000,
         module_slots = entity.module_inventory_size or 0
       }
       local box = entity.selection_box
       if box ~= nil then
-        spec.width = math.ceil(box[2].x - box[1].x)
-        spec.height = math.ceil(box[2].y - box[1].y)
+        spec.width = math.ceil(box.right_bottom.x - box.left_top.x)
+        spec.height = math.ceil(box.right_bottom.y - box.left_top.y)
       end
       machines[name] = spec
     end
@@ -464,31 +466,30 @@ local function collect_game_data()
 
   -- Non-crafting buildings relevant to layout (labs, biolabs) as footprint truth.
   local buildings = {}
-  for name, entity in pairs(game.entity_prototypes) do
-    if entity.type == "lab" and entity.selection_box ~= nil then
+  for name, entity in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "lab" } })) do
+    local box = entity.selection_box
+    if box ~= nil then
       buildings[name] = {
-        width = math.ceil(entity.selection_box[2].x - entity.selection_box[1].x),
-        height = math.ceil(entity.selection_box[2].y - entity.selection_box[1].y),
+        width = math.ceil(box.right_bottom.x - box.left_top.x),
+        height = math.ceil(box.right_bottom.y - box.left_top.y),
         module_slots = entity.module_inventory_size or 0
       }
     end
   end
 
-  -- Belt tiers from underground-belt prototypes. speed is the raw prototype
-  -- tiles/second; Python derives item throughput. Verify that max_distance is
-  -- exposed by the runtime API during integration.
+  -- Belt tiers use runtime prototype speed and underground reach.
   local belt_tiers = {}
-  for name, entity in pairs(game.entity_prototypes) do
-    if entity.type == "underground-belt" and entity.speed ~= nil and entity.max_distance ~= nil then
+  for name, entity in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "underground-belt" } })) do
+    if entity.type == "underground-belt" and entity.belt_speed ~= nil and entity.max_underground_distance ~= nil then
       belt_tiers[name] = {
-        speed = entity.speed,
-        underground_max_distance = entity.max_distance
+        speed = entity.belt_speed,
+        underground_max_distance = entity.max_underground_distance
       }
     end
   end
 
   local recipes = {}
-  for name, recipe in pairs(game.recipe_prototypes) do
+  for name, recipe in pairs(prototypes.recipe) do
     local ingredients = {}
     for _, ingredient in ipairs(recipe.ingredients) do
       ingredients[ingredient.name] = ingredient.amount
@@ -498,7 +499,7 @@ local function collect_game_data()
       products[product.name] = (product.amount or 0) * (product.probability or 1)
     end
     recipes[name] = {
-      category = recipe.category or "crafting",
+      category = recipe.categories[1] or "crafting",
       time_seconds = recipe.energy,
       ingredients = ingredients,
       products = products,
@@ -509,7 +510,7 @@ local function collect_game_data()
   return {
     protocol_version = PROTOCOL_VERSION,
     exported_at_tick = game.tick,
-    base_version = (game.active_mods and game.active_mods["base"]) or nil,
+    base_version = script.active_mods["base"],
     machines = machines,
     recipes = recipes,
     buildings = buildings,
@@ -522,6 +523,11 @@ local function write_game_data()
 end
 
 script.on_init(function()
+  write_game_data()
+end)
+
+-- also refresh when loading an existing save whose mod set just changed
+script.on_configuration_changed(function()
   write_game_data()
 end)
 
