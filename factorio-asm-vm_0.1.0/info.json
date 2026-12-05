@@ -1,0 +1,11 @@
+{
+  "name": "factorio-asm-vm",
+  "version": "0.1.0",
+  "title": "Factorio Assembly VM",
+  "author": "zhangqishang",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1.0"
+  ],
+  "description": "A small in-game virtual CPU for running assembly programs."
+}

@@ -13,6 +13,14 @@ tags
 **/.github
 **/target
 **/
+!/factorio-asm-vm_0.1.0/
+!/factorio-asm-vm_0.1.0/info.json
+!/factorio-asm-vm_0.1.0/control.lua
+!/factorio-asm-vm_0.1.0/README.md
+!/factorio-asm-vm_0.1.0/scripts/
+!/factorio-asm-vm_0.1.0/scripts/*.lua
+!/factorio-asm-vm_0.1.0/tests/
+!/factorio-asm-vm_0.1.0/tests/*.lua
 **/checkpoints.db*
 !demo-langgraph/
 !demo-langgraph/factorio_agent/
