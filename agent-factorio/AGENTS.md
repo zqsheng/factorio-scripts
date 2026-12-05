@@ -20,8 +20,8 @@ facts or overrides failed validation.
 - `runtime/quantify/` — Helmod-style quantifier: rates → machine counts,
   rated netlist (`flows`), raw inputs, energy, honest `unresolved`
   (cycles/shortfalls rejected, never invented). `size_transport(plan,
-  prefs)` solves belt lanes per tier + inserter counts **on demand**.
-- `runtime/layout/` — `LayoutOptimizer` (greedy A* router, default),
+prefs)` solves belt lanes per tier + inserter counts **on demand**.
+- `runtime/layout/` — `LayoutOptimizer` (greedy A\* router, default),
   `cpsat.py` (OR-Tools min-cost placement backend, dormant until the math
   model in docs is finalized), `planner.py` (`LayoutPlanner` feasible-mode
   generator + `LayoutVerifier` named checks), unified flow models

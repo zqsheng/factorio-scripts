@@ -73,12 +73,15 @@ class PrototypeData(FrozenModel):
         return cls.from_payload(payload)
 
     def producing(self, item: str) -> tuple[str, ...]:
-        """Sorted recipe names whose products include `item` with a positive yield."""
+        """Sorted recipe names whose products include `item` with a positive
+        yield. Recycling recipes are excluded: they consume the item itself
+        and would turn the ingredient graph cyclic."""
         return tuple(
             sorted(
                 name
                 for name, recipe in self.recipes.items()
-                if recipe.products.get(item, 0) > 0
+                if recipe.category != "recycling"
+                and recipe.products.get(item, 0) > 0
             )
         )
 

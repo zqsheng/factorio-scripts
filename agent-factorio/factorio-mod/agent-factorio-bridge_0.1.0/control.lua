@@ -452,7 +452,8 @@ local function collect_game_data()
       local spec = {
         categories = entity.crafting_categories,
         crafting_speed = crafting_speed,
-        energy_kw = (entity.energy_usage or 0) / 1000,
+        -- energy_usage is joules per tick; ×60 ticks/s ÷ 1000 = kW
+        energy_kw = (entity.energy_usage or 0) * 60 / 1000,
         module_slots = entity.module_inventory_size or 0
       }
       local box = entity.selection_box
@@ -482,7 +483,8 @@ local function collect_game_data()
   for name, entity in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "underground-belt" } })) do
     if entity.type == "underground-belt" and entity.belt_speed ~= nil and entity.max_underground_distance ~= nil then
       belt_tiers[name] = {
-        speed = entity.belt_speed,
+        -- belt_speed is tiles per tick; ×60 ticks/s = tiles per second
+        speed = entity.belt_speed * 60,
         underground_max_distance = entity.max_underground_distance
       }
     end
