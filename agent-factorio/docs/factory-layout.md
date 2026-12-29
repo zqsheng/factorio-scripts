@@ -476,3 +476,273 @@ the CP-SAT backend.
 - 插件/beacon 效应、循环配方求解、跨线副产物抵扣
 - 摆放搜索进阶(模拟退火/镜像/复制候选 — §6 的进阶切片)、
   inserter 摆放模式库、逐 tick 带仿真、CP-SAT
+
+## 10. Recursive unit-cell layout (v2 design)
+
+> Status: design draft (2026-12-25). Not implemented. Supersedes the
+> candidate-generator framing of §6.4 — replication becomes the *primary*
+> architecture rather than one candidate strategy among several.
+
+### 10.1 Why recursion
+
+v1 places groups by stacking them in dependency order and routes each flow
+edge independently. The search space is a tile coordinate per entity, which
+is why CP-SAT is restricted to group anchors (§6.5) and why nothing currently
+minimizes the §6.1 objective — `LayoutSolution.transport_cost` is measured but
+never optimized, and `LayoutProposal.candidates` is never ranked.
+
+A recursive grammar inverts the problem: **solve one unit cell exactly, then
+expand it by transformation.** Search moves from $\mathbb{Z}^{2n}$ tile
+coordinates to a small combinatorial space of tree parameters — which cell,
+how many, what orientation, how blocks arrange. This matches the domain
+instead of fighting it: a smelting column *is* $N$ copies of a two-furnace
+cell, a main-bus factory *is* $M$ copies of a bus slice, a mall *is*
+recursive by construction.
+
+It also relocates CP-SAT to where it is strong. `solve_group_anchors`
+optimizes global placement, which §6.5 notes blows up beyond ~20 groups. A
+cell is 5–15 entities; CP-SAT solves that to proven optimality, and the
+answer tiles for free.
+
+### 10.2 What already survives
+
+The unified flow models are closed under the grid symmetry group $D_4$
+(4 rotations × 2 reflections), because $D_4$ acts by permuting and negating
+coordinates — so adjacency, L1 span, path length, and turn count are all
+invariant. Verified 2026-12-25:
+
+| Model | Invariant | Survives $D_4$ |
+| --- | --- | --- |
+| `FlowSegment` | path tiles pairwise adjacent; `length` | yes |
+| `FlowPath` | `turns`, `length`, `capacity`, single-medium | yes |
+| `Inserter` | `position` = midpoint(`source`, `target`); span ∈ {2, 4} | yes |
+| `Building` | `footprint()` = position + dimensions | yes, with dimension swap under 90°/270° |
+
+No new geometry primitive is required. `planner._transpose` already swaps
+dimensions correctly; it is the special case of this algebra.
+
+### 10.3 The transformation algebra
+
+A transform is an affine map on $\mathbb{Z}^2$:
+
+$$
+T = (R, \mathbf{t}), \quad R \in D_4, \quad \mathbf{t} \in \mathbb{Z}^2,
+\qquad T(\mathbf{p}) = R\mathbf{p} + \mathbf{t}
+$$
+
+$$
+T_2 \circ T_1 = (R_2 R_1,\; R_2 \mathbf{t}_1 + \mathbf{t}_2)
+\qquad
+T^{-1} = (R^{\top},\; -R^{\top}\mathbf{t})
+$$
+
+$R$ is a $2\times 2$ integer matrix, so composition is exact — no floating
+point, no accumulated drift, and nested rotation is correct by construction.
+
+**Normalization.** Rotation moves a shape's minimum corner off the origin, so
+every node's expansion is re-normalized: translate so $\min(\text{bbox}) =
+(0,0)$. Anchors are then stable under composition.
+
+**Transforms act on contracts, not just geometry.** A cell declares ports
+with an outward direction. $T$ rotates those directions with the tiles. A
+cell whose contract is "ore in from west, plates out east" becomes, after
+`rot180`, a valid cell with the contract "ore in from east, plates out west".
+Mirror is therefore *legal* for belts — the flow still runs `path[0] →
+path[-1]` through reflected geometry, and the ports move with it. §6.4's
+warning that "a mirrored layout may be invalid" is real but narrower than it
+reads: the invalidity is in the *composition* (ports no longer matching), not
+in the transform. The verifier still vetoes, per §6.4.
+
+### 10.4 Cells and ports
+
+```python
+class Port(FrozenModel):
+    item: str
+    tile: Point                      # on the cell boundary
+    direction: Point                 # outward normal; transforms with R
+    role: Literal["in", "out"]
+    rate_per_second: float
+    medium: Literal["belt", "pipe"] = "belt"
+
+
+class Cell(FrozenModel):
+    name: str
+    dimensions: tuple[int, int]
+    buildings: tuple[Building, ...]
+    flows: tuple[FlowPath, ...]
+    inserters: tuple[Inserter, ...]
+    junctions: tuple[FlowJunction, ...]
+    ports: tuple[Port, ...]
+    throughput: dict[str, float]     # item -> items/s this cell handles
+    mirror_safe: bool = True         # False when lane chirality matters (§10.9)
+```
+
+A cell is verified **once** on entry to the library and trusted thereafter.
+Verification cost becomes $O(|\text{library}|)$ rather than
+$O(|\text{layout}|)$ — the decisive scaling argument for this design.
+
+This is §6.3's "pattern library, zero search" extended from inserters to
+whole cells. v2 populates it by hand (smelting cell, assembler cell, mall
+cell); CP-SAT cell *synthesis* is a later slice (§10.10).
+
+### 10.5 The composition tree
+
+```text
+Node :=
+  | CellRef(cell)                     # leaf from the library
+  | Orient(transform, child)          # re-orient a whole subtree
+  | Array(child, count, step, mode)   # repeat along step
+  | Stack(children)                   # union, no transform
+  | Spine(trunk, taps)                # main bus + junction taps  (later slice)
+```
+
+Expansion walks the tree carrying an accumulated transform:
+
+```text
+expand(CellRef(c),      T) = T ∘ normalize  applied to every primitive of c
+expand(Orient(t, n),    T) = expand(n, T ∘ t)
+expand(Array(n, k, s),  T) = ⋃_{i<k} expand(n, T ∘ Trans(i·s))
+expand(Stack(cs),       T) = ⋃ expand(c, T)
+```
+
+Bounding boxes compose analytically, so **area and feasibility are known
+before any geometry is materialized** — a tree that cannot fit the design
+area is rejected without expanding it.
+
+### 10.6 Arrays: abutting vs spaced
+
+$$
+\mathrm{Array}(c, n, \mathbf{s}) \;=\; \bigcup_{k=0}^{n-1} \mathrm{Trans}_{k\mathbf{s}}(c)
+$$
+
+Two modes, distinguished by the step vector:
+
+- **Abutting** ($\mathbf{s}$ = cell extent along the array axis): adjacent
+  cells' boundary ports land on coincident tiles, so their belt runs join
+  into one continuous trunk with no router involvement. This is how a
+  smelting row is built.
+- **Spaced** ($|\mathbf{s}|$ > extent): a gap the trunk router must fill.
+  This is how blocks attach along a bus.
+
+**Collision by construction.** If $\mathbf{s} \geq \mathrm{extent}(c)$
+componentwise along the array axis, copies are pairwise disjoint. This is a
+*precondition on the rule*, checked once — not an $O(n^2)$ per-instance
+overlap test. Same for **port coincidence** in abutting mode: the cell's
+east port must lie exactly on the tile the next cell's west port occupies.
+Both are analytic and cheap, and both must be enforced, because a silently
+non-coincident port yields a disconnected belt that today's verifier would
+not catch (§10.9).
+
+### 10.7 Rate drives count
+
+Each node carries rated throughput; an array multiplies it:
+
+$$
+r\big(\mathrm{Array}(c, n, \mathbf{s})\big) = n \cdot r(c)
+\qquad\Longrightarrow\qquad
+n = \left\lceil \frac{r_{\text{target}}}{r(c)} \right\rceil
+$$
+
+So expansion count is **derived from the quantifier, not chosen** — this is
+§5.4's "geometry is a function of rate" made literal. `ProductionPlan.lines`
+already supplies `machine_count`; dividing by machines-per-cell gives $n$
+with no new input.
+
+The ceiling overbuilds. Same convention as the quantifier's
+`exact_machine_count` vs `machine_count`: record the surplus in
+`assumptions`, never silently.
+
+### 10.8 The objective in tree space
+
+§6.1's objective is unchanged and still backend-independent:
+
+$$
+\min \;\; \sum_{e \in E} r_e \, \mathrm{len}(e) \;+\; \alpha \cdot \mathrm{Area} \;+\; \gamma \sum_{e} \mathrm{turns}(e)
+$$
+
+but intra-cell terms are **constant** for a given cell choice. Only trunk
+edges between blocks and the array's own extent vary. The objective
+therefore discriminates on tree shape and block arrangement — a space of
+perhaps $10^2$–$10^4$ states rather than $10^{2n}$. Local search and SA
+become tractable without a cheap proxy cost, and CP-SAT can be used exactly:
+on the cell (§10.10) and on block arrangement (a small packing problem).
+
+`span_x + span_y` remains the linear Area proxy, per §8.6.
+
+### 10.9 Prerequisites and honest limits
+
+**Geometric connectivity is not currently checked.** `LayoutVerifier` builds
+adjacency from `flow.from_group` / `flow.to_group` strings, so
+`outputs_reachable` fails only when an edge went unrouted — it is largely
+implied by `flows_fully_routed`, and never inspects tiles. Nothing verifies
+that a belt endpoint is adjacent to the machine it feeds. A recursive planner
+depends entirely on port coincidence, so **this check must become geometric
+before the grammar can be trusted.** It is a prerequisite, not a nice-to-have.
+
+**Lane chirality.** Factorio belts carry two lanes. Mirroring swaps them, so
+a cell that assigns ore to the left lane and coal to the right is *not*
+mirror-equivalent. `FlowSegment` has no lane concept, so this cannot even be
+expressed today. Until lanes are modeled, cells declare `mirror_safe` and the
+expander refuses to mirror unsafe cells — an explicit refusal, not a guess.
+
+**Not every layout is a tiling.** Bus-fed megafactories, train yards, and
+irregular terrain residue are not expressible as cell arrays. The grammar is
+therefore a **backend behind the §6.1 `LayoutProblem → Solver →
+LayoutSolution` protocol**, alongside greedy and CP-SAT — not a replacement.
+Specs the library cannot express fall through to the v1 router.
+
+**Obstacles.** bbox analytics decide *fit*; they cannot decide *placeability*
+around fixed entities. v2 assumes an obstacle-free rectangle and reports
+obstacles as `unresolved`, consistent with the quantifier's honesty rules.
+
+### 10.10 Worked example: the §8 smelting block, recursively
+
+Target 30 iron plates/s, stone furnaces (0.3125 plates/s) → 96 furnaces.
+
+```text
+Cell  smelt-stone-pair   2 stone furnaces (2×2), ore channel north,
+                         plate channel south, 4 inserters
+      throughput         iron-plate 0.625/s, iron-ore 0.625/s, coal 0.045/s
+      ports              in:iron-ore (west), out:iron-plate (east)
+
+n = ceil(30 / 0.625) = 48 cells
+
+naive:  Array(cell, 48, step=(4,0), abutting)  → 192 × 6 tiles   # too long
+better: inner = Array(cell, 8, (4,0), abutting)        → 32 × 6 block
+        rows  = [Orient(rot0 if k even else rot180, inner) for k in 0..5]
+        Stack(rows spaced vertically, trunk router fills the U-turns)
+                                                      → 32 × ~42
+```
+
+The serpentine is the case that proves the algebra: alternating rows need
+`rot180` so belt direction continues, and the vertical U-turn between rows is
+a **spaced** gap filled by the trunk router. Whether `rot180` is legal for a
+given cell is decided by its port layout, and whether `mirror` is legal by
+`mirror_safe` — the expander checks both rather than assuming.
+
+Note this example resolves three of §8.5's six open questions: row/column
+ratio becomes a tree-shape choice with an analytic area cost (Q1), lane count
+is inherited from the cell's channel width so it is no longer a free
+parameter (Q2), and dual-input geometry is fixed inside the verified cell
+rather than re-decided per layout (Q5).
+
+### 10.11 Slices
+
+1. **Geometric connectivity in `LayoutVerifier`** — port/tile adjacency.
+   Prerequisite for everything below.
+2. **`Transform`, `Port`, `Cell`, `Node` models + expander + bbox analytics.**
+   Hand-author two cells (smelting pair, assembler).
+3. **Rate-driven $n$** from `ProductionPlan` → expand → verify; compare
+   against v1 on the §8 example.
+4. **Nested arrays and serpentine** — the rotation-composition test.
+5. **`Spine`** (main bus) with `FlowJunction` taps — first real use of the
+   currently dead junction models.
+6. **CP-SAT cell synthesis** and tree-parameter search (SA over cell choice,
+   orientation, block arrangement).
+
+中文补充:v2 把布局从"逐 tile 搜索"改成"单元 + 变换递归展开"。$D_4$ 变换群
+(旋转/镜像)作用在带方向契约的 cell 上,组合是精确整数矩阵运算;array 的步长
+决定碰撞与端口重合,可在规则层一次性证明而不必逐实例检查;展开数量由量化层的
+速率整除得出,几何仍是速率的因变量。现有 flow 模型已验证在该群下封闭,无需新
+几何原语。前置条件是把验证器的连通检查从"netlist 名义连通"改成"tile 几何
+连通",否则端口错位不会被发现。

@@ -1,4 +1,5 @@
 # Re-include new runtime subpackages that the root allowlist .gitignore
 # excludes via its `**/` directory rule.
+!runtime/core/
 !runtime/layout/
 !runtime/quantify/
